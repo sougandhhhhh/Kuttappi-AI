@@ -18,6 +18,12 @@ val localProps = Properties().apply {
 val groqApiKey: String = localProps.getProperty("groq.api.key")
     ?: System.getenv("GROQ_API_KEY")
     ?: ""
+val syncApiUrl: String = localProps.getProperty("kuttappi.sync.url")
+    ?: System.getenv("KUTTAPPI_SYNC_URL")
+    ?: ""
+val syncToken: String = localProps.getProperty("kuttappi.sync.token")
+    ?: System.getenv("KUTTAPPI_SYNC_TOKEN")
+    ?: ""
 
 android {
     namespace = "com.daykeeper"
@@ -27,13 +33,15 @@ android {
         applicationId = "com.daykeeper"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 10
-        versionName = "1.0.9"
+        versionCode = 11
+        versionName = "1.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
         }
         buildConfigField("String", "GROQ_API_KEY", "\"$groqApiKey\"")
+        buildConfigField("String", "SYNC_API_URL", "\"$syncApiUrl\"")
+        buildConfigField("String", "SYNC_TOKEN", "\"$syncToken\"")
     }
 
     buildTypes {

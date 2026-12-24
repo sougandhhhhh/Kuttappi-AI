@@ -114,6 +114,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.daykeeper.sync.CloudSyncManager
 import com.daykeeper.ui.calendar.CalendarScreen
 import com.daykeeper.ui.event.EventFormScreen
 import com.daykeeper.ui.theme.DayKeeperTheme
@@ -145,6 +146,9 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var preferencesManager: PreferencesManager
 
+    @Inject
+    lateinit var cloudSyncManager: CloudSyncManager
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
@@ -160,7 +164,7 @@ class MainActivity : ComponentActivity() {
                     if (showIntro) {
                         KuttappiIntroScreen(onFinished = { showIntro = false })
                     } else {
-                        KuttappiApp()
+                        KuttappiApp(cloudSyncManager = cloudSyncManager)
                     }
                 }
             }
@@ -184,7 +188,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun KuttappiApp() {
+fun KuttappiApp(cloudSyncManager: CloudSyncManager? = null) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
@@ -199,15 +203,30 @@ fun KuttappiApp() {
     var downloadedApkFile by remember { mutableStateOf<File?>(null) }
     var updateMessage by remember { mutableStateOf<String?>(null) }
 
+    // Live 4-device Neon Postgres sync (on launch + every 15s while open)
+    LaunchedEffect(cloudSyncManager) {
+        if (cloudSyncManager != null) {
+            while (true) {
+                cloudSyncManager.syncNow()
+                delay(15_000L)
+            }
+        }
+    }
+
     val lifecycleOwner = LocalLifecycleOwner.current
     androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && availableUpdate == null) {
-                scope.launch {
-                    val found = AppUpdateManager.checkForUpdate()
-                    if (found != null) {
-                        availableUpdate = found
-                        showUpdateDialog = true
+            if (event == Lifecycle.Event.ON_RESUME) {
+                if (cloudSyncManager != null) {
+                    scope.launch { cloudSyncManager.syncNow() }
+                }
+                if (availableUpdate == null) {
+                    scope.launch {
+                        val found = AppUpdateManager.checkForUpdate()
+                        if (found != null) {
+                            availableUpdate = found
+                            showUpdateDialog = true
+                        }
                     }
                 }
             }

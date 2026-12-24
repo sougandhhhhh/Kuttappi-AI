@@ -12,6 +12,7 @@ import com.daykeeper.domain.repository.EventRepository
 import com.daykeeper.domain.usecase.CreateEventUseCase
 import com.daykeeper.domain.usecase.UpdateEventUseCase
 import com.daykeeper.reminder.scheduler.KuttappiAlarmController
+import com.daykeeper.sync.CloudSyncManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -43,8 +44,11 @@ class EventFormViewModel @Inject constructor(
     private val updateEventUseCase: UpdateEventUseCase,
     private val eventRepository: EventRepository,
     private val alarmRepository: AlarmRepository,
-    private val alarmController: KuttappiAlarmController
+    private val alarmController: KuttappiAlarmController,
+    private val cloudSyncManager: CloudSyncManager
 ) : ViewModel() {
+
+    private var previousSyncId: String? = null
 
     private val _uiState = MutableStateFlow(EventFormUiState())
     val uiState: StateFlow<EventFormUiState> = _uiState
@@ -53,6 +57,7 @@ class EventFormViewModel @Inject constructor(
         if (_uiState.value.editingEventId == eventId) return
         viewModelScope.launch {
             val event = runCatching { eventRepository.getEvent(eventId) }.getOrNull() ?: return@launch
+            previousSyncId = cloudSyncManager.syncIdFor(event.title, event.startDateTime.toEpochMilliseconds())
             val dt = event.startDateTime.toLocalDateTime(istZone)
             val desc = event.description
             val hasAlarm = desc.contains("അലാറം") || desc.contains("Alarm", ignoreCase = true)
@@ -211,6 +216,25 @@ class EventFormViewModel @Inject constructor(
                 }
 
                 _uiState.update { it.copy(isSaving = false, saveSuccess = true) }
+                // Push live to Neon Postgres for instant 4-device sync
+                val alarmMins = if (state.alarmEnabled) {
+                    if (state.customAlarmTime != null) {
+                        ((eventMillis - state.eventDate.atTime(state.customAlarmTime).toInstant(istZone).toEpochMilliseconds()) / 60_000L).toInt().coerceAtLeast(0)
+                    } else state.alarmPreset.minutes.toInt()
+                } else 0
+                val notifMins = if (state.notificationEnabled) {
+                    if (state.customNotificationTime != null) {
+                        ((eventMillis - state.eventDate.atTime(state.customNotificationTime).toInstant(istZone).toEpochMilliseconds()) / 60_000L).toInt().coerceAtLeast(0)
+                    } else state.notificationPreset.minutes.toInt()
+                } else 0
+                cloudSyncManager.pushEvent(
+                    event = event,
+                    alarmEnabled = state.alarmEnabled,
+                    alarmMinutesBefore = alarmMins,
+                    notificationEnabled = state.notificationEnabled,
+                    notificationMinutesBefore = notifMins,
+                    previousSyncId = previousSyncId
+                )
             } catch (e: Exception) {
                 _uiState.update { it.copy(isSaving = false, validationError = "Could not save event") }
             }
@@ -218,6 +242,7 @@ class EventFormViewModel @Inject constructor(
     }
 
     fun resetForm() {
+        previousSyncId = null
         _uiState.value = EventFormUiState()
     }
 }

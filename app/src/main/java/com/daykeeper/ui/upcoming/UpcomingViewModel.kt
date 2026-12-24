@@ -10,6 +10,7 @@ import com.daykeeper.domain.repository.EventRepository
 import com.daykeeper.domain.usecase.CompleteEventUseCase
 import com.daykeeper.domain.usecase.DeleteEventUseCase
 import com.daykeeper.reminder.scheduler.KuttappiAlarmController
+import com.daykeeper.sync.CloudSyncManager
 import com.daykeeper.ui.calendar.CalendarItem
 import com.daykeeper.ui.calendar.CalendarItemType
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -41,7 +42,8 @@ class UpcomingViewModel @Inject constructor(
     private val eventRepository: EventRepository,
     private val completeEventUseCase: CompleteEventUseCase,
     private val deleteEventUseCase: DeleteEventUseCase,
-    private val alarmController: KuttappiAlarmController
+    private val alarmController: KuttappiAlarmController,
+    private val cloudSyncManager: CloudSyncManager
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(UpcomingUiState())
@@ -55,6 +57,11 @@ class UpcomingViewModel @Inject constructor(
             alarmRepository.observeAllAlarms().collect { alarms ->
                 allAlarms = alarms
                 rebuildList()
+            }
+        }
+        viewModelScope.launch {
+            cloudSyncManager.syncVersion.collect {
+                refresh()
             }
         }
         refresh()
@@ -94,7 +101,11 @@ class UpcomingViewModel @Inject constructor(
                 alarmController.cancelAlarm(item.id)
                 alarmRepository.deleteAlarm(item.id)
             } else {
+                val existing = runCatching { eventRepository.getEvent(item.id) }.getOrNull()
                 deleteEventUseCase.execute(item.id)
+                if (existing != null) {
+                    cloudSyncManager.pushDelete(existing.title, existing.startDateTime.toEpochMilliseconds())
+                }
                 refresh()
             }
         }

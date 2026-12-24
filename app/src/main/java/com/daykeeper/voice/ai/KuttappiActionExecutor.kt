@@ -12,6 +12,7 @@ import com.daykeeper.domain.usecase.CreateEventUseCase
 import com.daykeeper.domain.usecase.DeleteEventUseCase
 import com.daykeeper.domain.usecase.UpdateEventUseCase
 import com.daykeeper.reminder.scheduler.KuttappiAlarmController
+import com.daykeeper.sync.CloudSyncManager
 import kotlinx.datetime.Clock
 import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate
@@ -113,7 +114,8 @@ class KuttappiActionExecutor @Inject constructor(
     private val createEventUseCase: CreateEventUseCase,
     private val updateEventUseCase: UpdateEventUseCase,
     private val deleteEventUseCase: DeleteEventUseCase,
-    private val alarmController: KuttappiAlarmController
+    private val alarmController: KuttappiAlarmController,
+    private val cloudSyncManager: CloudSyncManager
 ) {
     private val zone = TimeZone.of("Asia/Kolkata")
 
@@ -587,6 +589,14 @@ class KuttappiActionExecutor @Inject constructor(
                     alarmController.scheduleAlarm(alarm.withId(alarmId))
                 }
             }
+            // Push immediately to Neon Postgres for live 4-device sync
+            cloudSyncManager.pushEvent(
+                event = event,
+                alarmEnabled = action.alarm_enabled == true,
+                alarmMinutesBefore = alarmMinsBefore.toInt(),
+                notificationEnabled = includeNotif,
+                notificationMinutesBefore = minsBefore.toInt()
+            )
             val msg = if (isMalayalam) "പരിപാടി വിജയകരമായി സേവ് ചെയ്തു!"
             else "Successfully added to events!"
             ActionExecutionResult(true, msg, resetContext = true)
@@ -638,8 +648,15 @@ class KuttappiActionExecutor @Inject constructor(
             expectsFollowUp = true,
             resetContext = false
         )
+        val existing = eventRepository.getEvent(id)
+            ?: return ActionExecutionResult(
+                false,
+                if (isMalayalam) "ആ പരിപാടി കണ്ടെത്താനായില്ല." else "Event not found.",
+                resetContext = true
+            )
         val deleted = deleteEventUseCase.execute(id)
         return if (deleted > 0) {
+            cloudSyncManager.pushDelete(existing.title, existing.startDateTime.toEpochMilliseconds())
             ActionExecutionResult(
                 true,
                 action.spoken_response ?: if (isMalayalam) "ശരി, ഡിലീറ്റ് ചെയ്തു." else "Done, event deleted.",
