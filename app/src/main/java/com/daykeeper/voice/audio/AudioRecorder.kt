@@ -38,6 +38,94 @@ class AudioRecorder @Inject constructor(
         shouldStop.set(true)
     }
 
+    /**
+     * Walkie-talkie recording: records continuously until [stop] is called on finger release.
+     * No silence timeout cuts the user off mid-sentence.
+     */
+    @SuppressLint("MissingPermission")
+    suspend fun recordWhileHeld(
+        onAmplitude: (Float) -> Unit,
+        maxDurationMs: Long = 60_000L
+    ): RecordingResult = withContext(Dispatchers.IO) {
+        shouldStop.set(false)
+        val minBuf = AudioRecord.getMinBufferSize(sampleRate, channelConfig, audioFormat)
+        if (minBuf <= 0) {
+            return@withContext RecordingResult.Error("Audio recording not supported on this device")
+        }
+
+        val bufferSize = maxOf(minBuf * 2, 4096)
+        val record = try {
+            AudioRecord(
+                MediaRecorder.AudioSource.MIC,
+                sampleRate,
+                channelConfig,
+                audioFormat,
+                bufferSize
+            )
+        } catch (e: Exception) {
+            return@withContext RecordingResult.Error("Unable to access microphone")
+        }
+
+        if (record.state != AudioRecord.STATE_INITIALIZED) {
+            record.release()
+            return@withContext RecordingResult.Error("Microphone failed to initialize")
+        }
+
+        val pcmOut = ByteArrayOutputStream()
+        val readBuf = ShortArray(bufferSize / 2)
+        val startTime = System.currentTimeMillis()
+        var speechDetected = false
+
+        try {
+            record.startRecording()
+            while (isActive && !shouldStop.get()) {
+                val read = record.read(readBuf, 0, readBuf.size)
+                if (read > 0) {
+                    var sumSq = 0.0
+                    val byteChunk = ByteBuffer.allocate(read * 2).order(ByteOrder.LITTLE_ENDIAN)
+                    for (i in 0 until read) {
+                        val s = readBuf[i]
+                        byteChunk.putShort(s)
+                        val norm = s / 32768.0
+                        sumSq += norm * norm
+                    }
+                    pcmOut.write(byteChunk.array())
+
+                    val rms = sqrt(sumSq / read).toFloat().coerceIn(0f, 1f)
+                    val displayAmp = (rms * 5f).coerceIn(0f, 1f)
+                    onAmplitude(displayAmp)
+
+                    if (rms >= 0.02f) {
+                        speechDetected = true
+                    }
+                    if ((System.currentTimeMillis() - startTime) >= maxDurationMs) {
+                        break
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            return@withContext RecordingResult.Error("Recording failed: ${e.message}")
+        } finally {
+            onAmplitude(0f)
+            runCatching { record.stop() }
+            record.release()
+        }
+
+        val elapsedMs = System.currentTimeMillis() - startTime
+        // Ignore accidental quick taps under 350ms or empty audio
+        if (elapsedMs < 350L || (!speechDetected && pcmOut.size() < sampleRate / 2)) {
+            return@withContext RecordingResult.NoSpeech
+        }
+
+        val wavFile = File(context.cacheDir, "kuttappi_utterance_${System.currentTimeMillis()}.wav")
+        return@withContext try {
+            writeWav(wavFile, pcmOut.toByteArray(), sampleRate, 1, 16)
+            RecordingResult.Success(wavFile)
+        } catch (e: Exception) {
+            RecordingResult.Error("Failed to prepare audio")
+        }
+    }
+
     @SuppressLint("MissingPermission")
     suspend fun recordUtterance(
         onAmplitude: (Float) -> Unit,

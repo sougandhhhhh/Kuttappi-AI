@@ -8,12 +8,14 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,7 +33,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.SystemUpdateAlt
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.Icon
@@ -50,6 +51,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -78,7 +80,6 @@ fun VoiceScreen(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         viewModel.refreshEnvironmentStatus()
-        if (granted) viewModel.onMicPressed()
     }
 
     LaunchedEffect(Unit) {
@@ -87,11 +88,11 @@ fun VoiceScreen(
 
     val isMl = LocalIsMalayalam.current
     val stateLabel = when (uiState.assistantState) {
-        AssistantState.IDLE -> if (isMl) "സംസാരിക്കാൻ ടാപ്പ് ചെയ്യുക" else "Tap to speak"
-        AssistantState.LISTENING -> if (isMl) "കേൾക്കുന്നു..." else "Listening..."
+        AssistantState.IDLE -> if (isMl) "സംസാരിക്കാൻ അമർത്തിപ്പിടിക്കുക" else "Hold to talk"
+        AssistantState.LISTENING -> if (isMl) "കേൾക്കുന്നു... കഴിഞ്ഞാൽ വിടുക" else "Listening... release when done"
         AssistantState.PROCESSING -> if (isMl) "ചിന്തിക്കുന്നു..." else "Thinking..."
         AssistantState.SPEAKING -> if (isMl) "സംസാരിക്കുന്നു..." else "Speaking..."
-        AssistantState.WAITING_FOR_RESPONSE -> if (isMl) "മറുപടി കേൾക്കാൻ തയ്യാറാണ്" else "Waiting for response"
+        AssistantState.WAITING_FOR_RESPONSE -> if (isMl) "മറുപടി പറയാൻ അമർത്തിപ്പിടിക്കുക" else "Hold to reply"
         AssistantState.SUCCESS -> if (isMl) "ശരി, സെറ്റ് ചെയ്തു!" else "Done!"
         AssistantState.ERROR -> if (isMl) "ക്ഷമിക്കണം, വീണ്ടും ശ്രമിക്കാം" else "Sorry, please try again"
     }
@@ -245,62 +246,41 @@ fun VoiceScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Bottom voice controls
-            Row(
-                modifier = Modifier.padding(bottom = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
-                verticalAlignment = Alignment.CenterVertically
+            // Walkie-talkie Hold-to-Talk button (NO pause or stop button)
+            val isHolding = uiState.assistantState == AssistantState.LISTENING
+            val micScale by animateFloatAsState(
+                targetValue = if (isHolding) 1.12f else 1f,
+                animationSpec = tween(140),
+                label = "micHoldScale"
+            )
+            Box(
+                modifier = Modifier.padding(bottom = 16.dp),
+                contentAlignment = Alignment.Center
             ) {
-                val showStop = uiState.assistantState != AssistantState.IDLE &&
-                    uiState.assistantState != AssistantState.ERROR
-
-                if (showStop) {
-                    Surface(
-                        onClick = { viewModel.onStopPressed() },
-                        modifier = Modifier
-                            .size(56.dp)
-                            .shadow(
-                                elevation = 8.dp,
-                                shape = CircleShape,
-                                ambientColor = Color.Black.copy(alpha = 0.14f),
-                                spotColor = Color.Black.copy(alpha = 0.14f)
-                            ),
-                        shape = CircleShape,
-                        color = Color.Transparent,
-                        border = glassBorder(isAccent = false)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(glassGradient(MaterialTheme.colorScheme.surface, isAccent = false)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Stop,
-                                contentDescription = "നിർത്തുക",
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                    }
-                }
-
                 Surface(
-                    onClick = {
-                        if (!uiState.hasRecordPermission) {
-                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                        } else {
-                            viewModel.onMicPressed()
-                        }
-                    },
                     modifier = Modifier
-                        .size(72.dp)
+                        .size(78.dp)
+                        .scale(micScale)
                         .shadow(
-                            elevation = 12.dp,
+                            elevation = if (isHolding) 14.dp else 8.dp,
                             shape = CircleShape,
-                            ambientColor = accentColor.copy(alpha = 0.35f),
-                            spotColor = accentColor.copy(alpha = 0.38f)
-                        ),
+                            ambientColor = accentColor.copy(alpha = 0.25f),
+                            spotColor = accentColor.copy(alpha = 0.28f)
+                        )
+                        .pointerInput(uiState.hasRecordPermission) {
+                            detectTapGestures(
+                                onPress = {
+                                    if (!uiState.hasRecordPermission) {
+                                        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                        tryAwaitRelease()
+                                    } else {
+                                        viewModel.onHoldStart()
+                                        tryAwaitRelease()
+                                        viewModel.onHoldRelease()
+                                    }
+                                }
+                            )
+                        },
                     shape = CircleShape,
                     color = Color.Transparent,
                     border = glassBorder(isAccent = true, width = 1.2.dp)
@@ -313,9 +293,9 @@ fun VoiceScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Mic,
-                            contentDescription = "കുട്ടാപ്പിയോട് സംസാരിക്കുക",
+                            contentDescription = "സംസാരിക്കാൻ അമർത്തിപ്പിടിക്കുക",
                             tint = Color.White,
-                            modifier = Modifier.size(32.dp)
+                            modifier = Modifier.size(34.dp)
                         )
                     }
                 }

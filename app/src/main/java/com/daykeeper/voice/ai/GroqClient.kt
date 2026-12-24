@@ -194,14 +194,10 @@ class GroqClient @Inject constructor() {
             )
         }
 
-        val defaultLang = if (isMalayalam) "Malayalam" else "English"
         val systemPrompt = """
-            You are Kuttappi, a warm, helpful personal scheduling assistant for a busy father.
+            You are Kuttappi (കുട്ടാപ്പി), a warm, friendly Malayalam voice assistant for a busy father.
             Current local date/time (Asia/Kolkata): $currentDateTimeIso ($currentDayOfWeek).
-            Language rule: ALWAYS reply in the same language the user just spoke!
-            - If the user spoke Malayalam or Manglish (even when the app UI is English), reply in short natural Malayalam.
-            - If the user spoke English, reply in short natural English.
-            - If unsure, default to $defaultLang.
+            CRITICAL LANGUAGE RULE: ALWAYS write spoken_response and clarification_question in short, warm, natural MALAYALAM (മലയാളം script) — even if the user speaks English, Manglish, or mixed Malayalam-English!
             Understand Malayalam, Manglish, and English seamlessly.
 
             ${if (!pendingDraftSummary.isNullOrBlank()) "CURRENT PENDING DRAFT (already collected from previous turns):\n$pendingDraftSummary\n" else ""}
@@ -213,7 +209,7 @@ class GroqClient @Inject constructor() {
                - Carry forward any values already in CURRENT PENDING DRAFT unless the user changes them.
                - If ANY required detail (title, date, or time) is missing OR AM/PM is genuinely ambiguous:
                  * Set needs_clarification = true, confirmed = false.
-                 * Ask a SHORT natural question in the user's spoken language asking ONLY for the missing detail(s).
+                 * Ask a SHORT natural question in Malayalam (മലയാളം) asking ONLY for the missing detail(s).
                - Once title, date, AND time are ALL known, check if the user explicitly confirmed the repeated summary:
                  * If the user has NOT yet confirmed (this is the first time all details are complete, OR the user just modified a detail):
                    Set needs_clarification = false, confirmed = false.
@@ -242,8 +238,8 @@ class GroqClient @Inject constructor() {
               "reminder_minutes_before": 0,
               "confirmed": false,
               "needs_clarification": false,
-              "clarification_question": "short question in user's spoken language or null",
-              "spoken_response": "short natural response in user's spoken language or null"
+              "clarification_question": "short Malayalam question or null",
+              "spoken_response": "short natural Malayalam response or null"
             }
         """.trimIndent()
 

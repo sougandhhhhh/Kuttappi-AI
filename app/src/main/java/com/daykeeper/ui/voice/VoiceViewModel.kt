@@ -107,44 +107,22 @@ class VoiceViewModel @Inject constructor(
         }
     }
 
-    fun onMicPressed() {
+    /**
+     * Walkie-talkie START: called when the user presses and holds the mic button.
+     * Interrupts any ongoing AI speech and keeps recording continuously until released.
+     * Preserves conversation context and pending draft across holds.
+     */
+    fun onHoldStart() {
         refreshEnvironmentStatus()
-        when (_uiState.value.assistantState) {
-            AssistantState.LISTENING -> {
-                audioRecorder.stop()
-            }
-            AssistantState.SPEAKING -> {
-                // Allow user to interrupt Kuttappi while speaking
-                voiceOutput.stop()
-                startListeningTurn()
-            }
-            AssistantState.PROCESSING -> Unit
-            else -> {
-                if (!_uiState.value.hasApiKey) {
-                    showError("Groq API key not configured in local.properties")
-                    return
-                }
-                startListeningTurn()
-            }
+        if (!_uiState.value.hasApiKey) {
+            showError("Groq API key not configured in local.properties")
+            return
         }
-    }
-
-    fun onStopPressed() {
-        activeJob?.cancel()
-        audioRecorder.stop()
+        if (_uiState.value.assistantState == AssistantState.PROCESSING) {
+            return
+        }
+        // Interrupt Kuttappi speaking if the user starts talking again
         voiceOutput.stop()
-        conversationHistory.clear()
-        pendingDraft = null
-        _uiState.update {
-            it.copy(
-                assistantState = AssistantState.IDLE,
-                amplitude = 0f,
-                statusHint = null
-            )
-        }
-    }
-
-    private fun startListeningTurn() {
         activeJob?.cancel()
         activeJob = viewModelScope.launch {
             _uiState.update {
@@ -152,23 +130,22 @@ class VoiceViewModel @Inject constructor(
                     assistantState = AssistantState.LISTENING,
                     amplitude = 0f,
                     statusHint = pendingDraft?.let { draft ->
-                        val label = draft.title ?: if (_uiState.value.language == "ml") "പുതിയ പരിപാടി" else "New event"
-                        if (_uiState.value.language == "ml") "കേൾക്കുന്നു ($label)" else "Listening ($label)"
+                        val label = draft.title ?: "പുതിയ പരിപാടി"
+                        "കേൾക്കുന്നു ($label)"
                     },
                     isMalayalamTtsAvailable = voiceOutput.isMalayalamAvailable
                 )
             }
 
-            when (val rec = audioRecorder.recordUtterance(onAmplitude = { amp ->
+            when (val rec = audioRecorder.recordWhileHeld(onAmplitude = { amp ->
                 _uiState.update { it.copy(amplitude = amp) }
             })) {
                 is RecordingResult.NoSpeech -> {
-                    val isMl = _uiState.value.language == "ml"
                     _uiState.update {
                         it.copy(
                             assistantState = AssistantState.IDLE,
                             amplitude = 0f,
-                            statusHint = if (isMl) "ശബ്ദം കേട്ടില്ല, മൈക്ക് അമർത്തി വീണ്ടും പറയൂ." else "No speech heard. Tap mic and try again."
+                            statusHint = "സംസാരിക്കാൻ ബട്ടൺ അമർത്തിപ്പിടിക്കുക"
                         )
                     }
                 }
@@ -182,19 +159,32 @@ class VoiceViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Walkie-talkie RELEASE: called when the user lifts their finger off the mic button.
+     * Stops recording immediately so Kuttappi processes and replies in Malayalam.
+     */
+    fun onHoldRelease() {
+        audioRecorder.stop()
+    }
+
     private suspend fun processAudioFile(wavFile: java.io.File) {
-        val isMl = _uiState.value.language == "ml"
-        _uiState.update { it.copy(assistantState = AssistantState.PROCESSING, amplitude = 0f, statusHint = null) }
+        _uiState.update {
+            it.copy(
+                assistantState = AssistantState.PROCESSING,
+                amplitude = 0f,
+                statusHint = null
+            )
+        }
         try {
-            val transcriptResult = groqClient.transcribeAudio(wavFile, isMalayalam = isMl)
+            // Auto-detect speech so Malayalam, Manglish, and English words all transcribe accurately
+            val transcriptResult = groqClient.transcribeAudio(wavFile, isMalayalam = false)
             val transcript = when (transcriptResult) {
                 is AiResult.Failure -> {
                     if (transcriptResult.isConfigError) {
                         showError(transcriptResult.userMessage)
                     } else {
-                        speakResponse(
+                        speakMalayalam(
                             text = transcriptResult.userMessage,
-                            expectsFollowUp = false,
                             resetContext = false,
                             displayHint = transcriptResult.userMessage
                         )
@@ -209,24 +199,22 @@ class VoiceViewModel @Inject constructor(
             val draftSummary = pendingDraft?.toPromptSummary()
             val lower = transcript.lowercase()
             val userConfirmedHint = confirmKeywords.any { lower.contains(it) }
-            // Reply & speak in Malayalam whenever the user actually speaks Malayalam, even if UI is English
-            val replyInMalayalam = isMl || transcript.any { it in '\u0D00'..'\u0D7F' }
 
+            // Always reply in Malayalam in BOTH English and Malayalam UI modes
             val llmResult = groqClient.understandCommand(
                 userText = transcript,
                 history = conversationHistory.toList(),
                 currentDateTimeIso = now.toString(),
                 currentDayOfWeek = now.dayOfWeek.name,
-                isMalayalam = replyInMalayalam,
+                isMalayalam = true,
                 pendingDraftSummary = draftSummary,
                 scheduleSummary = scheduleSummary
             )
 
             when (llmResult) {
                 is AiResult.Failure -> {
-                    speakResponse(
+                    speakMalayalam(
                         text = llmResult.userMessage,
-                        expectsFollowUp = false,
                         resetContext = false,
                         displayHint = llmResult.userMessage
                     )
@@ -236,15 +224,14 @@ class VoiceViewModel @Inject constructor(
                     val (exec, nextDraft) = actionExecutor.executeWithDraft(
                         action = llmResult.data,
                         currentDraft = pendingDraft,
-                        isMalayalam = replyInMalayalam,
+                        isMalayalam = true,
                         userConfirmedHint = userConfirmedHint
                     )
                     pendingDraft = nextDraft
                     conversationHistory.add(ConversationTurn("assistant", exec.spokenResponse))
                     val isDoneSuccess = exec.success && !exec.expectsFollowUp && nextDraft == null
-                    speakResponse(
+                    speakMalayalam(
                         text = exec.spokenResponse,
-                        expectsFollowUp = exec.expectsFollowUp,
                         resetContext = exec.resetContext,
                         showSuccessAfter = isDoneSuccess,
                         displayHint = exec.spokenResponse
@@ -257,9 +244,13 @@ class VoiceViewModel @Inject constructor(
         }
     }
 
-    private fun speakResponse(
+    /**
+     * Speaks the reply in Malayalam in BOTH UI language modes.
+     * In walkie-talkie mode, never auto-opens the mic after speaking — keeps context alive
+     * until the user confirms saving (SUCCESS + chat ends) or cancels.
+     */
+    private fun speakMalayalam(
         text: String,
-        expectsFollowUp: Boolean,
         resetContext: Boolean,
         showSuccessAfter: Boolean = false,
         displayHint: String? = null
@@ -273,8 +264,8 @@ class VoiceViewModel @Inject constructor(
             )
         }
 
-        val speakMl = _uiState.value.language == "ml" || text.any { it in '\u0D00'..'\u0D7F' }
-        voiceOutput.setPreferredLanguage(speakMl)
+        // ALWAYS prefer Malayalam voice output regardless of UI language mode
+        voiceOutput.setPreferredLanguage(true)
         voiceOutput.speak(
             text = text,
             onStart = {
@@ -287,44 +278,41 @@ class VoiceViewModel @Inject constructor(
                     conversationHistory.clear()
                     pendingDraft = null
                 }
-                when {
-                    expectsFollowUp -> {
-                        _uiState.update { it.copy(assistantState = AssistantState.WAITING_FOR_RESPONSE) }
-                        startListeningTurn()
-                    }
-                    showSuccessAfter -> {
-                        viewModelScope.launch {
-                            _uiState.update { it.copy(assistantState = AssistantState.SUCCESS) }
-                            delay(2200)
-                            if (_uiState.value.assistantState == AssistantState.SUCCESS) {
-                                _uiState.update { it.copy(assistantState = AssistantState.IDLE, statusHint = null) }
-                            }
+                if (showSuccessAfter) {
+                    viewModelScope.launch {
+                        _uiState.update { it.copy(assistantState = AssistantState.SUCCESS) }
+                        delay(2600)
+                        if (_uiState.value.assistantState == AssistantState.SUCCESS) {
+                            _uiState.update { it.copy(assistantState = AssistantState.IDLE, statusHint = null) }
                         }
                     }
-                    else -> {
-                        _uiState.update { it.copy(assistantState = AssistantState.IDLE) }
-                    }
+                } else {
+                    _uiState.update { it.copy(assistantState = AssistantState.IDLE) }
                 }
             },
             onError = {
-                // Keep the conversation going even if TTS fails on a device
                 if (resetContext) {
                     conversationHistory.clear()
                     pendingDraft = null
                 }
-                if (expectsFollowUp) {
-                    _uiState.update {
-                        it.copy(
-                            assistantState = AssistantState.WAITING_FOR_RESPONSE,
-                            statusHint = displayHint ?: voiceOutput.statusMessage
-                        )
+                if (showSuccessAfter) {
+                    viewModelScope.launch {
+                        _uiState.update {
+                            it.copy(
+                                assistantState = AssistantState.SUCCESS,
+                                statusHint = displayHint ?: voiceOutput.statusMessage
+                            )
+                        }
+                        delay(2600)
+                        if (_uiState.value.assistantState == AssistantState.SUCCESS) {
+                            _uiState.update { it.copy(assistantState = AssistantState.IDLE, statusHint = null) }
+                        }
                     }
-                    startListeningTurn()
                 } else {
                     _uiState.update {
                         it.copy(
-                            assistantState = if (showSuccessAfter) AssistantState.SUCCESS else AssistantState.IDLE,
-                            statusHint = displayHint ?: voiceOutput.statusMessage ?: "Voice output unavailable"
+                            assistantState = AssistantState.IDLE,
+                            statusHint = displayHint ?: voiceOutput.statusMessage ?: "Malayalam voice pack unavailable"
                         )
                     }
                 }
