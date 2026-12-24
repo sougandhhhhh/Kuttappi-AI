@@ -1,5 +1,6 @@
 package com.daykeeper.sync
 
+import android.util.Log
 import com.daykeeper.BuildConfig
 import com.daykeeper.domain.model.Alarm
 import com.daykeeper.domain.model.AlarmRepeat
@@ -177,11 +178,19 @@ class CloudSyncManager @Inject constructor(
                 .build()
 
             val remoteEvents: List<RemoteSyncEvent> = client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@withContext
+                if (!resp.isSuccessful) {
+                    Log.e("CloudSync", "Pull failed HTTP ${resp.code}")
+                    return@withContext
+                }
                 val raw = resp.body?.string() ?: return@withContext
                 val arr = json.parseToJsonElement(raw).jsonObject["events"]?.jsonArray ?: return@withContext
-                arr.mapNotNull { runCatching { json.decodeFromString<RemoteSyncEvent>(it.toString()) }.getOrNull() }
+                arr.mapNotNull {
+                    runCatching { json.decodeFromString<RemoteSyncEvent>(it.toString()) }
+                        .onFailure { err -> Log.e("CloudSync", "Decode failed", err) }
+                        .getOrNull()
+                }
             }
+            Log.d("CloudSync", "Pulled ${remoteEvents.size} remote event(s)")
 
             val remoteById = remoteEvents.associateBy { it.sync_id }
             val localEvents = runCatching { eventRepository.getAllEvents() }.getOrDefault(emptyList())
@@ -239,6 +248,8 @@ class CloudSyncManager @Inject constructor(
                     }
 
                     runCatching { createEventUseCase.execute(newEvent, reminders) }
+                        .onSuccess { id -> Log.d("CloudSync", "Inserted remote event id=$id title=${newEvent.title}") }
+                        .onFailure { err -> Log.e("CloudSync", "Insert failed for ${newEvent.title}", err) }
 
                     // Schedule matching local alarm on this device if event is in the future
                     if (remote.alarm_enabled) {
@@ -311,8 +322,8 @@ class CloudSyncManager @Inject constructor(
             if (changed) {
                 _syncVersion.value += 1
             }
-        } catch (_: Exception) {
-            // Offline-first: ignore network errors silently
+        } catch (e: Exception) {
+            Log.e("CloudSync", "syncNow failed: ${e.message}", e)
         } finally {
             syncMutex.unlock()
         }

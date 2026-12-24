@@ -185,18 +185,6 @@ fun CalendarScreen(
 
             // Grouped white calendar card with horizontal swipe support
             IosCard(contentPadding = KuttappiSpacing.md) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = KuttappiSpacing.xs, vertical = KuttappiSpacing.xs),
-                    horizontalArrangement = Arrangement.spacedBy(KuttappiSpacing.md)
-                ) {
-                    LegendDot(if (isMl) "അലാറം" else "Alarm", KuttappiColors.Warning)
-                    LegendDot(if (isMl) "ഓർമ്മപ്പെടുത്തൽ" else "Reminder", KuttappiColors.Success)
-                    LegendDot(if (isMl) "പരിപാടി" else "Event", KuttappiColors.Info)
-                }
-
-                Spacer(modifier = Modifier.height(KuttappiSpacing.sm))
                 WeekHeader()
                 Spacer(modifier = Modifier.height(KuttappiSpacing.xs))
 
