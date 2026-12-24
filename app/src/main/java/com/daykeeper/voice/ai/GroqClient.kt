@@ -80,11 +80,12 @@ class GroqClient @Inject constructor() {
 
     /**
      * Transcribes a WAV utterance with Groq Whisper.
-     * Uses whisper-large-v3-turbo first; falls back to whisper-large-v3 only if primary fails.
+     * Uses full whisper-large-v3 with language=ml as primary because it is dramatically more
+     * accurate for Malayalam than turbo. Falls back to whisper-large-v3-turbo only if primary fails.
      */
     suspend fun transcribeAudio(
         wavFile: File,
-        isMalayalam: Boolean = false
+        isMalayalam: Boolean = true
     ): AiResult<String> = withContext(Dispatchers.IO) {
         if (!hasApiKey()) {
             return@withContext AiResult.Failure(
@@ -93,11 +94,11 @@ class GroqClient @Inject constructor() {
             )
         }
 
-        val primary = callWhisper(wavFile, "whisper-large-v3-turbo", isMalayalam)
+        val primary = callWhisper(wavFile, "whisper-large-v3", isMalayalam = true)
         if (primary is AiResult.Success) return@withContext primary
 
         // Fallback only when primary fails
-        return@withContext callWhisper(wavFile, "whisper-large-v3", isMalayalam)
+        return@withContext callWhisper(wavFile, "whisper-large-v3-turbo", isMalayalam = true)
     }
 
     private fun callWhisper(
@@ -114,17 +115,13 @@ class GroqClient @Inject constructor() {
                 wavFile.asRequestBody("audio/wav".toMediaType())
             )
             .addFormDataPart("model", model)
+            .addFormDataPart("language", "ml")
+            .addFormDataPart("temperature", "0")
             .addFormDataPart(
                 "prompt",
-                "Malayalam, Manglish, English voice command about events, alarms, reminders, meetings, locations, dates, times, yes, confirm, cancel."
+                "മലയാളം സംഭാഷണം: നാളെ, ഇന്ന്, മറ്റന്നാൾ, രാവിലെ, ഉച്ചയ്ക്ക്, വൈകിട്ട്, രാത്രി, മണിക്ക്, അലാറം, പരിപാടി, മീറ്റിംഗ്, ഡോക്ടർ, സ്ഥലം, ഹോസ്പിറ്റൽ, അതെ, ശരി, വേണ്ട, സേവ് ചെയ്യൂ, റദ്ദാക്കൂ. Also English words like event, alarm, reminder, meeting, doctor, location, yes, ok, cancel, save."
             )
             .addFormDataPart("response_format", "json")
-
-        // Always auto-detect spoken language so Malayalam, Manglish & English all transcribe accurately
-        // regardless of whether the app UI is in English or Malayalam.
-        if (isMalayalam) {
-            formBuilder.addFormDataPart("language", "ml")
-        }
 
         val request = Request.Builder()
             .url("https://api.groq.com/openai/v1/audio/transcriptions")

@@ -176,8 +176,9 @@ class VoiceViewModel @Inject constructor(
             )
         }
         try {
-            // Auto-detect speech so Malayalam, Manglish, and English words all transcribe accurately
-            val transcriptResult = groqClient.transcribeAudio(wavFile, isMalayalam = false)
+            // Force Malayalam transcription (whisper-large-v3 + language=ml) so Malayalam speech
+            // is accurately recognized in both English and Malayalam UI modes.
+            val transcriptResult = groqClient.transcribeAudio(wavFile, isMalayalam = true)
             val transcript = when (transcriptResult) {
                 is AiResult.Failure -> {
                     if (transcriptResult.isConfigError) {
