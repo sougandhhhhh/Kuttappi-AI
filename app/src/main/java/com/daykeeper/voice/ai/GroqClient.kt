@@ -37,6 +37,8 @@ data class KuttappiAction(
     val end_time: String? = null,
     val repeat: String? = "none",
     val alarm_enabled: Boolean? = null,
+    val alarm_minutes_before: Int? = null,
+    val notification_enabled: Boolean? = null,
     val reminder_minutes_before: Int? = 0,
     val confirmed: Boolean = false,
     val needs_clarification: Boolean = false,
@@ -119,7 +121,7 @@ class GroqClient @Inject constructor() {
             .addFormDataPart("temperature", "0")
             .addFormDataPart(
                 "prompt",
-                "മലയാളം സംഭാഷണം: നാളെ, ഇന്ന്, മറ്റന്നാൾ, രാവിലെ, ഉച്ചയ്ക്ക്, വൈകിട്ട്, രാത്രി, മണിക്ക്, അലാറം, പരിപാടി, മീറ്റിംഗ്, ഡോക്ടർ, സ്ഥലം, ഹോസ്പിറ്റൽ, അതെ, ശരി, വേണ്ട, സേവ് ചെയ്യൂ, റദ്ദാക്കൂ. Also English words like event, alarm, reminder, meeting, doctor, location, yes, ok, cancel, save."
+                "മലയാളം സംഭാഷണം: നാളെ, ഇന്ന്, മറ്റന്നാൾ, രാവിലെ, കാലത്ത്, ഉച്ചയ്ക്ക്, വൈകിട്ട്, വൈകുന്നേരം, രാത്രി, മണിക്ക്, അര, ഒന്നര, രണ്ടര, മൂന്നര, നാലര, അഞ്ചര, ആറര, ഏഴര, എട്ടര, ഒമ്പതര, പത്തര, പതിനൊന്നര, പന്ത്രണ്ടര, കാൽ, ആറേ കാൽ, മുക്കാൽ, ആറേ മുക്കാൽ, അരമണിക്കൂർ മുമ്പ്, കാൽമണിക്കൂർ മുമ്പ്, അലാറം, നോട്ടിഫിക്കേഷൻ, പരിപാടി, മീറ്റിംഗ്, ഡോക്ടർ, സ്ഥലം, ഹോസ്പിറ്റൽ, വേണം, വേണ്ട, അതെ, ശരി, സേവ് ചെയ്യൂ, റദ്ദാക്കൂ. Also English words: event, alarm, notification, reminder, meeting, doctor, location, yes, ok, cancel, save."
             )
             .addFormDataPart("response_format", "json")
 
@@ -206,8 +208,13 @@ class GroqClient @Inject constructor() {
             - If you genuinely did NOT understand the user's speech (unclear, gibberish, unrelated noise, or cannot determine any intent):
               Set action = "unclear", needs_clarification = true, confirmed = false,
               clarification_question = "മനസ്സിലായില്ല, ഒന്നുകൂടി പറയാമോ?".
-            - For creating an event, alarm, or reminder:
-              * Extract every detail mentioned into: title, date (YYYY-MM-DD), time (HH:mm 24-hour), location (optional), alarm_enabled (optional boolean), repeat.
+            - Extract every detail intelligently from natural Malayalam slang, colloquial speech, Manglish, and Whisper phonetic errors:
+              * Clearly separate: title (what the event is), date (YYYY-MM-DD), time (HH:mm 24-hour), location (where), alarm_enabled, alarm_minutes_before, notification_enabled, reminder_minutes_before (notification lead minutes), repeat.
+              * Examples of Malayalam slang separation:
+                - "നാളെ കാലത്ത് ഏഴരയ്ക്ക് അപ്പൂപ്പനെ ഹോസ്പിറ്റലിൽ കൊണ്ടുപോകണം" -> title="അപ്പൂപ്പനെ ഹോസ്പിറ്റലിൽ കൊണ്ടുപോകുക", date=tomorrow, time="07:30", location="ഹോസ്പിറ്റൽ"
+                - "12 അരയ്ക്ക് ഓഫീസിൽ മീറ്റിംഗ് ഉണ്ട്" -> title="ഓഫീസ് മീറ്റിംഗ്", time="12:30", location="ഓഫീസ്"
+                - "വൈകിട്ട് ആറേ കാൽ കല്യാണത്തിന് പോകണം എറണാകുളം" -> title="കല്യാണം", time="18:15", location="എറണാകുളം"
+                - "30 മിനിറ്റ് മുമ്പ് അലാറവും നോട്ടിഫിക്കേഷനും വേണം" -> alarm_enabled=true, alarm_minutes_before=30, notification_enabled=true, reminder_minutes_before=30
               * Carry forward all values already in CURRENT PENDING DRAFT unless the user changes them.
               * Only if a REQUIRED detail (title, date, time, or location for create_event) is missing OR AM/PM is genuinely ambiguous:
                 Set needs_clarification = true, confirmed = false, and ask a SHORT natural Malayalam question ONLY for what is missing.
@@ -218,8 +225,13 @@ class GroqClient @Inject constructor() {
                   Set confirmed = true, needs_clarification = false, and return the full draft details.
                 - If user says "no", "cancel", "stop", "വേണ്ട", "റദ്ദാക്കൂ":
                   Set action = "cancel", confirmed = false, needs_clarification = false.
-            - Relative dates & times:
+            - Relative dates & Malayalam spoken time expressions (CRITICAL):
               * Calculate dates dynamically from $currentDateTimeIso.
+              * Time-of-day: "രാവിലെ"/"കാലത്ത്" = AM, "ഉച്ചയ്ക്ക്"/"വൈകിട്ട്"/"വൈകുന്നേരം"/"രാത്രി" = PM.
+              * "അര" / "ara" = :30 (e.g. "12 അര" / "പന്ത്രണ്ടര" = 12:30, "ആറര" = 06:30/18:30, "ഒന്നര" = 01:30/13:30, "ഏഴര" = 07:30/19:30, "പത്തര" = 10:30/22:30, "എട്ടര" = 08:30/20:30, "ഒമ്പതര" = 09:30/21:30, "മൂന്നര" = 03:30/15:30, "നാലര" = 04:30/16:30, "അഞ്ചര" = 05:30/17:30).
+              * "കാൽ" / "kaal" = :15 (e.g. "6 കാൽ" / "ആറേ കാൽ" = 06:15/18:15, "12 കാൽ" / "പന്ത്രണ്ടേ കാൽ" = 12:15, "ഒന്നേ കാൽ" = 01:15/13:15).
+              * "മുക്കാൽ" / "mukkaal" = :45 (e.g. "6 മുക്കാൽ" / "ആറേ മുക്കാൽ" = 06:45/18:45, "12 മുക്കാൽ" / "പന്ത്രണ്ടേ മുക്കാൽ" = 12:45, "ഒമ്പതേ മുക്കാൽ" = 09:45/21:45).
+              * Lead times: "അരമണിക്കൂർ മുമ്പ്" = 30 min, "കാൽമണിക്കൂർ മുമ്പ്" = 15 min, "ഒരു മണിക്കൂർ മുമ്പ്" = 60 min, "പത്ത് മിനിറ്റ് മുമ്പ്" = 10 min, "ഇരുപത് മിനിറ്റ് മുമ്പ്" = 20 min.
               * "രാവിലെ 6" / "6 am" = "06:00", "വൈകിട്ട് 6" / "6 pm" = "18:00", "ഉച്ചയ്ക്ക് 2" = "14:00", "രാത്രി 9" = "21:00".
             - Never invent missing date or time. Never output JSON or technical jargon inside spoken_response.
 
@@ -235,6 +247,8 @@ class GroqClient @Inject constructor() {
               "end_time": "HH:mm or null",
               "repeat": "none|daily|weekdays|weekends|weekly|monthly|yearly",
               "alarm_enabled": null,
+              "alarm_minutes_before": null,
+              "notification_enabled": null,
               "reminder_minutes_before": 0,
               "confirmed": false,
               "needs_clarification": false,

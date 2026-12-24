@@ -10,3 +10,7 @@
 .cxx/
 *.keystore
 *.jks
+.env
+.env.*
+.neon
+node_modules/

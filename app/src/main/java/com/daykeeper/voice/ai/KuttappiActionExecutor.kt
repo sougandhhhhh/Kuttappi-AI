@@ -45,6 +45,8 @@ data class PendingEventDraft(
     val endTime: String? = null,
     val repeat: String = "none",
     val alarmEnabled: Boolean? = null,
+    val alarmMinutesBefore: Int? = null,
+    val notificationEnabled: Boolean? = null,
     val reminderMinutesBefore: Int = 0,
     val awaitingConfirmation: Boolean = false
 ) {
@@ -67,7 +69,9 @@ data class PendingEventDraft(
             endTime = incoming.end_time?.takeIf { it.isNotBlank() } ?: endTime,
             repeat = incoming.repeat?.takeIf { it.isNotBlank() } ?: repeat,
             alarmEnabled = incoming.alarm_enabled ?: alarmEnabled,
-            reminderMinutesBefore = incoming.reminder_minutes_before ?: reminderMinutesBefore
+            alarmMinutesBefore = incoming.alarm_minutes_before ?: alarmMinutesBefore,
+            notificationEnabled = incoming.notification_enabled ?: notificationEnabled,
+            reminderMinutesBefore = incoming.reminder_minutes_before?.takeIf { it > 0 } ?: reminderMinutesBefore
         )
     }
 
@@ -79,6 +83,9 @@ data class PendingEventDraft(
         appendLine("location=${location ?: "not specified"}")
         appendLine("repeat=$repeat")
         appendLine("alarm_enabled=${alarmEnabled ?: "not specified"}")
+        appendLine("alarm_minutes_before=${alarmMinutesBefore ?: 0}")
+        appendLine("notification_enabled=${notificationEnabled ?: "not specified"}")
+        appendLine("reminder_minutes_before=$reminderMinutesBefore")
         appendLine("awaiting_confirmation=$awaitingConfirmation")
     }.trim()
 
@@ -92,6 +99,8 @@ data class PendingEventDraft(
         end_time = endTime,
         repeat = repeat,
         alarm_enabled = alarmEnabled,
+        alarm_minutes_before = alarmMinutesBefore,
+        notification_enabled = notificationEnabled,
         reminder_minutes_before = reminderMinutesBefore,
         confirmed = true
     )
@@ -258,13 +267,27 @@ class KuttappiActionExecutor @Inject constructor(
         }.orEmpty()
 
         val alarmPart = if (draft.action == "create_alarm" || draft.alarmEnabled == true) {
-            if (isMalayalam) ", അലാറം ഓൺ" else ", with alarm"
+            val mins = draft.alarmMinutesBefore ?: draft.reminderMinutesBefore
+            if (isMalayalam) {
+                if (mins > 0) ", അലാറം $mins മിനിറ്റ് മുമ്പ്" else ", അലാറം ഓൺ"
+            } else {
+                if (mins > 0) ", alarm $mins min before" else ", with alarm"
+            }
+        } else ""
+
+        val notifPart = if (draft.action == "create_reminder" || draft.notificationEnabled == true) {
+            val mins = draft.reminderMinutesBefore
+            if (isMalayalam) {
+                if (mins > 0) ", നോട്ടിഫിക്കേഷൻ $mins മിനിറ്റ് മുമ്പ്" else ", നോട്ടിഫിക്കേഷൻ ഓൺ"
+            } else {
+                if (mins > 0) ", notification $mins min before" else ", with notification"
+            }
         } else ""
 
         return if (isMalayalam) {
-            "ശരി, ഞാൻ ആവർത്തിക്കാം: ${draft.title}, തീയതി $dateText, സമയം $timeText$locPart$alarmPart. ഇത് സേവ് ചെയ്യട്ടെ?"
+            "ശരി, ഞാൻ ആവർത്തിക്കാം: ${draft.title}, തീയതി $dateText, സമയം $timeText$locPart$alarmPart$notifPart. ഇത് സേവ് ചെയ്യട്ടെ?"
         } else {
-            "Got it. Let me repeat: ${draft.title} on $dateText at $timeText$locPart$alarmPart. Should I save this?"
+            "Got it. Let me repeat: ${draft.title} on $dateText at $timeText$locPart$alarmPart$notifPart. Should I save this?"
         }
     }
 
@@ -509,17 +532,34 @@ class KuttappiActionExecutor @Inject constructor(
         }
 
         val minsBefore = (action.reminder_minutes_before ?: 0).coerceAtLeast(0).toLong()
-        val reminderTrigger = Instant.fromEpochMilliseconds(startInstant.toEpochMilliseconds() - minsBefore * 60_000L)
-        val reminder = Reminder(
-            eventId = 0,
-            triggerAt = if (reminderTrigger > Clock.System.now()) reminderTrigger else startInstant,
-            type = if (minsBefore == 0L) ReminderType.AtEventTime else ReminderType.BeforeEvent,
-            isEnabled = true
-        )
+        val alarmMinsBefore = (action.alarm_minutes_before ?: action.reminder_minutes_before ?: 0).coerceAtLeast(0).toLong()
+        val includeNotif = isReminder || action.notification_enabled != false
+        val reminders = if (includeNotif) {
+            val reminderTrigger = Instant.fromEpochMilliseconds(startInstant.toEpochMilliseconds() - minsBefore * 60_000L)
+            listOf(
+                Reminder(
+                    eventId = 0,
+                    triggerAt = if (reminderTrigger > Clock.System.now()) reminderTrigger else startInstant,
+                    type = if (minsBefore == 0L) ReminderType.AtEventTime else ReminderType.BeforeEvent,
+                    isEnabled = true
+                )
+            )
+        } else {
+            emptyList()
+        }
+
+        val descParts = mutableListOf<String>()
+        if (!action.description.isNullOrBlank()) descParts.add(action.description)
+        if (action.alarm_enabled == true) {
+            descParts.add(if (alarmMinsBefore > 0) "Alarm: $alarmMinsBefore min before" else "Alarm: At event time")
+        }
+        if (includeNotif && (action.notification_enabled == true || minsBefore > 0)) {
+            descParts.add(if (minsBefore > 0) "Notification: $minsBefore min before" else "Notification: At event time")
+        }
 
         val event = Event(
             title = title,
-            description = action.description.orEmpty(),
+            description = descParts.joinToString(" • "),
             startDateTime = startInstant,
             endDateTime = endInstant,
             location = action.location.orEmpty(),
@@ -528,14 +568,17 @@ class KuttappiActionExecutor @Inject constructor(
         )
 
         return try {
-            createEventUseCase.execute(event, listOf(reminder))
-            // If user also requested an alarm for the event, schedule an Alarm entry too
+            createEventUseCase.execute(event, reminders)
+            // If user also requested an alarm for the event, schedule an Alarm entry at the requested lead time
             if (action.alarm_enabled == true) {
+                val alarmTriggerMillis = (startInstant.toEpochMilliseconds() - alarmMinsBefore * 60_000L)
+                    .coerceAtLeast(System.currentTimeMillis() + 5_000L)
+                val alarmDt = Instant.fromEpochMilliseconds(alarmTriggerMillis).toLocalDateTime(zone)
                 val alarm = Alarm(
                     title = title,
-                    date = date,
-                    time = time,
-                    triggerAtMillis = startInstant.toEpochMilliseconds(),
+                    date = alarmDt.date,
+                    time = alarmDt.time,
+                    triggerAtMillis = alarmTriggerMillis,
                     repeat = AlarmRepeat.fromWire(action.repeat),
                     isEnabled = true
                 )

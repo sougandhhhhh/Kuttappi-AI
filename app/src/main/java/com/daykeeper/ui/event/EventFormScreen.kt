@@ -351,7 +351,7 @@ fun EventFormScreen(
                         Spacer(modifier = Modifier.height(10.dp))
                         IosSegmentedToggle(
                             firstLabel = if (isMl) "വേണ്ട" else "No",
-                            secondLabel = if (isMl) "അതെ" else "Yes",
+                            secondLabel = if (isMl) "വേണം" else "Yes",
                             isSecondSelected = uiState.alarmEnabled,
                             onSelectFirst = { viewModel.onAlarmEnabledChange(false) },
                             onSelectSecond = { viewModel.onAlarmEnabledChange(true) }
@@ -410,7 +410,7 @@ fun EventFormScreen(
                         Spacer(modifier = Modifier.height(10.dp))
                         IosSegmentedToggle(
                             firstLabel = if (isMl) "വേണ്ട" else "No",
-                            secondLabel = if (isMl) "അതെ" else "Yes",
+                            secondLabel = if (isMl) "വേണം" else "Yes",
                             isSecondSelected = uiState.notificationEnabled,
                             onSelectFirst = { viewModel.onNotificationEnabledChange(false) },
                             onSelectSecond = { viewModel.onNotificationEnabledChange(true) }
