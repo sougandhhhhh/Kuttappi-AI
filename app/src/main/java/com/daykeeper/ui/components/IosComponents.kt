@@ -73,24 +73,27 @@ fun glassBorder(
 }
 
 /**
- * Top-lit translucent glass sheen gradient over [baseColor].
+ * Top-lit translucent glass sheen gradient over [baseColor], preserving [baseColor]'s alpha.
  */
 @Composable
 fun glassGradient(baseColor: Color, isAccent: Boolean = false): Brush {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val topOverlay = if (isAccent) 0.20f else if (isDark) 0.10f else 0.35f
+    val topOverlay = if (isAccent) 0.22f else if (isDark) 0.14f else 0.38f
     val bottomOverlay = if (isAccent) 0.0f else if (isDark) 0.0f else 0.02f
+    val baseAlpha = baseColor.alpha
+    val topAlpha = (baseAlpha * if (isAccent) 0.94f else if (isDark) 0.80f else 0.86f).coerceIn(0f, 1f)
+    val bottomAlpha = (baseAlpha * if (isAccent) 0.88f else if (isDark) 0.62f else 0.70f).coerceIn(0f, 1f)
     val topColor = Color(
         red = (baseColor.red + (1f - baseColor.red) * topOverlay).coerceIn(0f, 1f),
         green = (baseColor.green + (1f - baseColor.green) * topOverlay).coerceIn(0f, 1f),
         blue = (baseColor.blue + (1f - baseColor.blue) * topOverlay).coerceIn(0f, 1f),
-        alpha = if (isAccent) 0.92f else if (isDark) 0.68f else 0.78f
+        alpha = topAlpha
     )
     val bottomColor = Color(
         red = (baseColor.red * (1f - bottomOverlay)).coerceIn(0f, 1f),
         green = (baseColor.green * (1f - bottomOverlay)).coerceIn(0f, 1f),
         blue = (baseColor.blue * (1f - bottomOverlay)).coerceIn(0f, 1f),
-        alpha = if (isAccent) 0.88f else if (isDark) 0.52f else 0.64f
+        alpha = bottomAlpha
     )
     return Brush.verticalGradient(listOf(topColor, bottomColor))
 }
@@ -107,7 +110,7 @@ fun GlassButton(
     shape: Shape = RoundedCornerShape(16.dp),
     containerColor: Color = MaterialTheme.colorScheme.primary,
     isAccent: Boolean = true,
-    elevation: Dp = 6.dp,
+    elevation: Dp = 3.dp,
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
     content: @Composable RowScope.() -> Unit
 ) {
@@ -118,8 +121,8 @@ fun GlassButton(
         modifier = modifier.shadow(
             elevation = if (enabled) elevation else 0.dp,
             shape = shape,
-            ambientColor = if (isAccent) containerColor.copy(alpha = 0.28f) else Color.Black.copy(alpha = 0.10f),
-            spotColor = if (isAccent) containerColor.copy(alpha = 0.30f) else Color.Black.copy(alpha = 0.12f)
+            ambientColor = if (isAccent) containerColor.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.08f),
+            spotColor = if (isAccent) containerColor.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.09f)
         ),
         shape = shape,
         color = Color.Transparent,
@@ -155,10 +158,10 @@ fun GlassIconButton(
         modifier = modifier
             .size(size)
             .shadow(
-                elevation = 4.dp,
+                elevation = 2.dp,
                 shape = CircleShape,
-                ambientColor = if (isAccent) containerColor.copy(alpha = 0.28f) else Color.Black.copy(alpha = 0.08f),
-                spotColor = if (isAccent) containerColor.copy(alpha = 0.30f) else Color.Black.copy(alpha = 0.10f)
+                ambientColor = if (isAccent) containerColor.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.06f),
+                spotColor = if (isAccent) containerColor.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.08f)
             ),
         shape = CircleShape,
         color = Color.Transparent,

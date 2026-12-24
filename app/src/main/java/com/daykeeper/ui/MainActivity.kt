@@ -82,6 +82,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -578,6 +579,7 @@ private fun IosFloatingTabBar(
     onSelect: (String) -> Unit
 ) {
     val selectedIndex = kuttappiTabs.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
     Box(
         modifier = Modifier
@@ -593,10 +595,10 @@ private fun IosFloatingTabBar(
                 .heightIn(min = 68.dp)
                 .wrapContentHeight()
                 .shadow(
-                    elevation = 14.dp,
+                    elevation = 10.dp,
                     shape = RoundedCornerShape(34.dp),
-                    ambientColor = Color.Black.copy(alpha = 0.14f),
-                    spotColor = Color.Black.copy(alpha = 0.16f)
+                    ambientColor = Color.Black.copy(alpha = if (isDark) 0.28f else 0.10f),
+                    spotColor = Color.Black.copy(alpha = if (isDark) 0.32f else 0.12f)
                 ),
             shape = RoundedCornerShape(34.dp),
             color = Color.Transparent,
@@ -605,7 +607,12 @@ private fun IosFloatingTabBar(
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(glassGradient(MaterialTheme.colorScheme.surface, isAccent = false))
+                    .background(
+                        glassGradient(
+                            MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.90f else 0.92f),
+                            isAccent = false
+                        )
+                    )
                     .padding(horizontal = 6.dp, vertical = 6.dp)
             ) {
                 val tabWidth = maxWidth / kuttappiTabs.size
@@ -618,10 +625,9 @@ private fun IosFloatingTabBar(
                     label = "slidingTabOffset"
                 )
 
-                // Smooth sliding glass window behind the active tab
+                // Soft, airy frosted glass sliding window behind the active tab
                 Box(
-                    modifier = Modifier
-                        .matchParentSize()
+                    modifier = Modifier.matchParentSize()
                 ) {
                     Box(
                         modifier = Modifier
@@ -629,22 +635,38 @@ private fun IosFloatingTabBar(
                             .width(tabWidth)
                             .fillMaxHeight()
                             .padding(horizontal = 2.dp)
-                            .shadow(
-                                elevation = 4.dp,
-                                shape = RoundedCornerShape(26.dp),
-                                ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.20f),
-                                spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
-                            )
                             .clip(RoundedCornerShape(26.dp))
                             .background(
-                                glassGradient(
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
-                                    isAccent = false
+                                Brush.verticalGradient(
+                                    colors = if (isDark) {
+                                        listOf(
+                                            Color(0xFF4DA3FF).copy(alpha = 0.24f),
+                                            Color(0xFF4DA3FF).copy(alpha = 0.12f)
+                                        )
+                                    } else {
+                                        listOf(
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.07f)
+                                        )
+                                    }
                                 )
                             )
                             .border(
-                                glassBorder(isAccent = true, width = 0.85.dp),
-                                RoundedCornerShape(26.dp)
+                                width = 0.8.dp,
+                                brush = Brush.verticalGradient(
+                                    colors = if (isDark) {
+                                        listOf(
+                                            Color.White.copy(alpha = 0.30f),
+                                            Color(0xFF4DA3FF).copy(alpha = 0.14f)
+                                        )
+                                    } else {
+                                        listOf(
+                                            Color.White.copy(alpha = 0.85f),
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                        )
+                                    }
+                                ),
+                                shape = RoundedCornerShape(26.dp)
                             )
                     )
                 }
@@ -657,8 +679,10 @@ private fun IosFloatingTabBar(
                     kuttappiTabs.forEach { tab ->
                         val selected = currentRoute == tab.route
                         val label = tab.labelEn
+                        val activeColor = if (isDark) Color(0xFF82C4FF) else MaterialTheme.colorScheme.primary
+                        val inactiveColor = if (isDark) Color(0xFFB8C4D4) else MaterialTheme.colorScheme.onSurfaceVariant
                         val contentColor by animateColorAsState(
-                            targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            targetValue = if (selected) activeColor else inactiveColor,
                             animationSpec = tween(180),
                             label = "tabColor"
                         )
@@ -687,7 +711,7 @@ private fun IosFloatingTabBar(
                                 text = label,
                                 style = KuttappiType.metadata.copy(
                                     color = contentColor,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                 ),
                                 maxLines = 1,
                                 softWrap = false,
