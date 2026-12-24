@@ -27,7 +27,8 @@ data class ActionExecutionResult(
     val success: Boolean,
     val spokenResponse: String,
     val expectsFollowUp: Boolean = false,
-    val resetContext: Boolean = true
+    val resetContext: Boolean = true,
+    val isErrorReaction: Boolean = false
 )
 
 /**
@@ -106,6 +107,9 @@ class KuttappiActionExecutor @Inject constructor(
 ) {
     private val zone = TimeZone.of("Asia/Kolkata")
 
+    fun isUnclear(action: KuttappiAction): Boolean =
+        action.action.equals("unclear", ignoreCase = true)
+
     suspend fun buildScheduleSummary(): String {
         val alarms = runCatching { alarmRepository.getAllAlarms() }.getOrDefault(emptyList())
         val events = runCatching { eventRepository.getAllEvents() }.getOrDefault(emptyList())
@@ -131,6 +135,18 @@ class KuttappiActionExecutor @Inject constructor(
         userConfirmedHint: Boolean
     ): Pair<ActionExecutionResult, PendingEventDraft?> {
         val kind = action.action.lowercase().trim()
+
+        // Didn't understand -> show ERROR apology reaction and ask to repeat
+        if (kind == "unclear") {
+            return ActionExecutionResult(
+                success = false,
+                spokenResponse = if (isMalayalam) "മനസ്സിലായില്ല, ഒന്നുകൂടി പറയാമോ?"
+                else "Didn't understand, can you repeat please?",
+                expectsFollowUp = true,
+                resetContext = false,
+                isErrorReaction = true
+            ) to currentDraft
+        }
 
         // Cancellation always clears the draft
         if (kind == "cancel") {
@@ -524,7 +540,8 @@ class KuttappiActionExecutor @Inject constructor(
                     alarmController.scheduleAlarm(alarm.withId(alarmId))
                 }
             }
-            val msg = if (isMalayalam) "ശരി, $title സേവ് ചെയ്തു!" else "Done! $title has been added to your events."
+            val msg = if (isMalayalam) "പരിപാടി വിജയകരമായി സേവ് ചെയ്തു!"
+            else "Successfully added to events!"
             ActionExecutionResult(true, msg, resetContext = true)
         } catch (e: Exception) {
             ActionExecutionResult(

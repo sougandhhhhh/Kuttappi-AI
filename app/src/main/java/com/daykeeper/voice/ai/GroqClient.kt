@@ -203,29 +203,32 @@ class GroqClient @Inject constructor() {
             ${if (!pendingDraftSummary.isNullOrBlank()) "CURRENT PENDING DRAFT (already collected from previous turns):\n$pendingDraftSummary\n" else ""}
             ${if (!scheduleSummary.isNullOrBlank()) "Existing schedule items:\n$scheduleSummary\n" else ""}
 
-            STRICT SLOT-FILLING & CONFIRMATION WORKFLOW:
-            1. For creating an event, alarm, or reminder:
-               - Collect ALL details into the JSON fields: title, date (YYYY-MM-DD), time (HH:mm 24-hour), location (optional), alarm_enabled (optional boolean), repeat.
-               - Carry forward any values already in CURRENT PENDING DRAFT unless the user changes them.
-               - If ANY required detail (title, date, or time) is missing OR AM/PM is genuinely ambiguous:
-                 * Set needs_clarification = true, confirmed = false.
-                 * Ask a SHORT natural question in Malayalam (മലയാളം) asking ONLY for the missing detail(s).
-               - Once title, date, AND time are ALL known, check if the user explicitly confirmed the repeated summary:
-                 * If the user has NOT yet confirmed (this is the first time all details are complete, OR the user just modified a detail):
-                   Set needs_clarification = false, confirmed = false.
-                   The app will automatically repeat the summary and ask for confirmation, OR you may write a short repeat summary in spoken_response asking to confirm.
-                 * If CURRENT PENDING DRAFT already has all required details AND the user's latest message is a confirmation (e.g., "yes", "ok", "confirm", "save", "go ahead", "sure", "അതെ", "ശരി", "സേവ് ചെയ്യൂ"):
-                   Set confirmed = true, needs_clarification = false, and return the full draft details so the app saves it!
-                 * If the user says "no", "cancel", "stop", "വേണ്ട", "റദ്ദാക്കൂ":
-                   Set action = "cancel", confirmed = false, needs_clarification = false.
-            2. Relative dates & times:
-               - Calculate dates dynamically from $currentDateTimeIso.
-               - "രാവിലെ 6" / "6 am" = "06:00", "വൈകിട്ട് 6" / "6 pm" = "18:00", "ഉച്ചയ്ക്ക് 2" = "14:00", "രാത്രി 9" = "21:00".
-            3. Never invent missing date or time. Never output JSON or technical jargon inside spoken_response.
+            STRICT RULES:
+            - NO unnecessary questions, small talk, or extra follow-ups (do NOT ask about optional fields like location, repeat, or alarm unless the user mentions them or they are needed).
+            - There is NO fixed sequence: the user may say ALL details in one sentence OR give them piece by piece in any order.
+            - If you genuinely did NOT understand the user's speech (unclear, gibberish, unrelated noise, or cannot determine any intent):
+              Set action = "unclear", needs_clarification = true, confirmed = false,
+              clarification_question = "മനസ്സിലായില്ല, ഒന്നുകൂടി പറയാമോ?".
+            - For creating an event, alarm, or reminder:
+              * Extract every detail mentioned into: title, date (YYYY-MM-DD), time (HH:mm 24-hour), location (optional), alarm_enabled (optional boolean), repeat.
+              * Carry forward all values already in CURRENT PENDING DRAFT unless the user changes them.
+              * Only if a REQUIRED detail (title, date, or time) is missing OR AM/PM is genuinely ambiguous:
+                Set needs_clarification = true, confirmed = false, and ask a SHORT natural Malayalam question ONLY for what is missing.
+              * Once title, date, AND time are ALL known:
+                - If the user has NOT yet confirmed (first time all details are present, or user just changed a detail):
+                  Set needs_clarification = false, confirmed = false (the app will repeat all details and ask to confirm).
+                - If CURRENT PENDING DRAFT already has all required details AND awaiting_confirmation=true AND user confirms ("yes", "ok", "confirm", "save", "അതെ", "ശരി", "സേവ് ചെയ്യൂ"):
+                  Set confirmed = true, needs_clarification = false, and return the full draft details.
+                - If user says "no", "cancel", "stop", "വേണ്ട", "റദ്ദാക്കൂ":
+                  Set action = "cancel", confirmed = false, needs_clarification = false.
+            - Relative dates & times:
+              * Calculate dates dynamically from $currentDateTimeIso.
+              * "രാവിലെ 6" / "6 am" = "06:00", "വൈകിട്ട് 6" / "6 pm" = "18:00", "ഉച്ചയ്ക്ക് 2" = "14:00", "രാത്രി 9" = "21:00".
+            - Never invent missing date or time. Never output JSON or technical jargon inside spoken_response.
 
             Respond ONLY with a single valid JSON object matching this schema:
             {
-              "action": "create_event|create_alarm|create_reminder|edit_alarm|edit_reminder|edit_event|delete_alarm|delete_reminder|delete_event|get_calendar_events|get_upcoming_events|get_current_date_time|cancel|clarify",
+              "action": "create_event|create_alarm|create_reminder|edit_alarm|edit_reminder|edit_event|delete_alarm|delete_reminder|delete_event|get_calendar_events|get_upcoming_events|get_current_date_time|cancel|unclear|clarify",
               "id": null,
               "title": "short label or null",
               "description": "optional details or null",

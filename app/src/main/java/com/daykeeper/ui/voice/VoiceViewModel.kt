@@ -184,9 +184,10 @@ class VoiceViewModel @Inject constructor(
                         showError(transcriptResult.userMessage)
                     } else {
                         speakMalayalam(
-                            text = transcriptResult.userMessage,
+                            text = "മനസ്സിലായില്ല, ഒന്നുകൂടി പറയാമോ?",
                             resetContext = false,
-                            displayHint = transcriptResult.userMessage
+                            isErrorReaction = true,
+                            displayHint = "മനസ്സിലായില്ല, ഒന്നുകൂടി പറയാമോ?"
                         )
                     }
                     return
@@ -214,13 +215,16 @@ class VoiceViewModel @Inject constructor(
             when (llmResult) {
                 is AiResult.Failure -> {
                     speakMalayalam(
-                        text = llmResult.userMessage,
+                        text = "മനസ്സിലായില്ല, ഒന്നുകൂടി പറയാമോ?",
                         resetContext = false,
-                        displayHint = llmResult.userMessage
+                        isErrorReaction = true,
+                        displayHint = "മനസ്സിലായില്ല, ഒന്നുകൂടി പറയാമോ?"
                     )
                 }
                 is AiResult.Success -> {
-                    conversationHistory.add(ConversationTurn("user", transcript))
+                    if (!actionExecutor.isUnclear(llmResult.data)) {
+                        conversationHistory.add(ConversationTurn("user", transcript))
+                    }
                     val (exec, nextDraft) = actionExecutor.executeWithDraft(
                         action = llmResult.data,
                         currentDraft = pendingDraft,
@@ -228,12 +232,15 @@ class VoiceViewModel @Inject constructor(
                         userConfirmedHint = userConfirmedHint
                     )
                     pendingDraft = nextDraft
-                    conversationHistory.add(ConversationTurn("assistant", exec.spokenResponse))
+                    if (!exec.isErrorReaction) {
+                        conversationHistory.add(ConversationTurn("assistant", exec.spokenResponse))
+                    }
                     val isDoneSuccess = exec.success && !exec.expectsFollowUp && nextDraft == null
                     speakMalayalam(
                         text = exec.spokenResponse,
                         resetContext = exec.resetContext,
                         showSuccessAfter = isDoneSuccess,
+                        isErrorReaction = exec.isErrorReaction,
                         displayHint = exec.spokenResponse
                     )
                 }
@@ -253,11 +260,17 @@ class VoiceViewModel @Inject constructor(
         text: String,
         resetContext: Boolean,
         showSuccessAfter: Boolean = false,
+        isErrorReaction: Boolean = false,
         displayHint: String? = null
     ) {
+        val initialState = when {
+            showSuccessAfter -> AssistantState.SUCCESS
+            isErrorReaction -> AssistantState.ERROR
+            else -> AssistantState.SPEAKING
+        }
         _uiState.update {
             it.copy(
-                assistantState = if (showSuccessAfter) AssistantState.SUCCESS else AssistantState.SPEAKING,
+                assistantState = initialState,
                 amplitude = 0f,
                 statusHint = displayHint,
                 isMalayalamTtsAvailable = voiceOutput.isMalayalamAvailable
@@ -269,7 +282,7 @@ class VoiceViewModel @Inject constructor(
         voiceOutput.speak(
             text = text,
             onStart = {
-                if (!showSuccessAfter) {
+                if (!showSuccessAfter && !isErrorReaction) {
                     _uiState.update { it.copy(assistantState = AssistantState.SPEAKING) }
                 }
             },
@@ -281,11 +294,13 @@ class VoiceViewModel @Inject constructor(
                 if (showSuccessAfter) {
                     viewModelScope.launch {
                         _uiState.update { it.copy(assistantState = AssistantState.SUCCESS) }
-                        delay(2600)
+                        delay(3000L) // Success reaction lasts 3 seconds
                         if (_uiState.value.assistantState == AssistantState.SUCCESS) {
                             _uiState.update { it.copy(assistantState = AssistantState.IDLE, statusHint = null) }
                         }
                     }
+                } else if (isErrorReaction) {
+                    _uiState.update { it.copy(assistantState = AssistantState.ERROR) }
                 } else {
                     _uiState.update { it.copy(assistantState = AssistantState.IDLE) }
                 }
@@ -303,10 +318,17 @@ class VoiceViewModel @Inject constructor(
                                 statusHint = displayHint ?: voiceOutput.statusMessage
                             )
                         }
-                        delay(2600)
+                        delay(3000L) // Success reaction lasts 3 seconds
                         if (_uiState.value.assistantState == AssistantState.SUCCESS) {
                             _uiState.update { it.copy(assistantState = AssistantState.IDLE, statusHint = null) }
                         }
+                    }
+                } else if (isErrorReaction) {
+                    _uiState.update {
+                        it.copy(
+                            assistantState = AssistantState.ERROR,
+                            statusHint = displayHint ?: voiceOutput.statusMessage
+                        )
                     }
                 } else {
                     _uiState.update {

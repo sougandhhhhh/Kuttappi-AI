@@ -93,8 +93,8 @@ fun VoiceScreen(
         AssistantState.PROCESSING -> if (isMl) "ചിന്തിക്കുന്നു..." else "Thinking..."
         AssistantState.SPEAKING -> if (isMl) "സംസാരിക്കുന്നു..." else "Speaking..."
         AssistantState.WAITING_FOR_RESPONSE -> if (isMl) "മറുപടി പറയാൻ അമർത്തിപ്പിടിക്കുക" else "Hold to reply"
-        AssistantState.SUCCESS -> if (isMl) "ശരി, സെറ്റ് ചെയ്തു!" else "Done!"
-        AssistantState.ERROR -> if (isMl) "ക്ഷമിക്കണം, വീണ്ടും ശ്രമിക്കാം" else "Sorry, please try again"
+        AssistantState.SUCCESS -> if (isMl) "പരിപാടി വിജയകരമായി സേവ് ചെയ്തു!" else "Successfully added to events!"
+        AssistantState.ERROR -> if (isMl) "മനസ്സിലായില്ല, ഒന്നുകൂടി പറയാമോ?" else "Didn't understand, can you repeat please?"
     }
 
     val accentColor by animateColorAsState(
