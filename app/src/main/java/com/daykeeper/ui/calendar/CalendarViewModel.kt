@@ -41,7 +41,9 @@ data class CalendarItem(
     val date: LocalDate,
     val time: LocalTime,
     val isEnabled: Boolean = true,
-    val isCompleted: Boolean = false
+    val isCompleted: Boolean = false,
+    val hasAlarm: Boolean = false,
+    val hasNotification: Boolean = false
 )
 
 private val istZone: TimeZone = TimeZone.of("Asia/Kolkata")
@@ -81,33 +83,28 @@ class CalendarViewModel @Inject constructor(
 
     private fun rebuildItems() {
         val items = mutableListOf<CalendarItem>()
-        allAlarms.forEach { alarm ->
-            items.add(
-                CalendarItem(
-                    id = alarm.id,
-                    type = CalendarItemType.ALARM,
-                    title = alarm.title,
-                    subtitle = alarm.repeat.label,
-                    location = "",
-                    date = alarm.date,
-                    time = alarm.time,
-                    isEnabled = alarm.isEnabled
-                )
-            )
-        }
         allEvents.forEach { event ->
             val dt = event.startDateTime.toLocalDateTime(istZone)
             val isReminder = event.categoryId == 2L
+            val desc = event.description
+            val hasMatchingAlarm = allAlarms.any { alarm ->
+                alarm.date == dt.date && alarm.title.equals(event.title, ignoreCase = true)
+            } || desc.contains("അലാറം") || desc.contains("Alarm", ignoreCase = true)
+            val hasMatchingNotif = isReminder || event.reminderIds.isNotEmpty() ||
+                desc.contains("നോട്ടിഫിക്കേഷൻ") || desc.contains("Notification", ignoreCase = true)
+
             items.add(
                 CalendarItem(
                     id = event.id,
                     type = if (isReminder) CalendarItemType.REMINDER else CalendarItemType.EVENT,
                     title = event.title,
-                    subtitle = event.description,
+                    subtitle = desc,
                     location = event.location,
                     date = dt.date,
                     time = dt.time,
-                    isCompleted = event.status == EventStatus.Completed
+                    isCompleted = event.status == EventStatus.Completed,
+                    hasAlarm = hasMatchingAlarm,
+                    hasNotification = hasMatchingNotif
                 )
             )
         }

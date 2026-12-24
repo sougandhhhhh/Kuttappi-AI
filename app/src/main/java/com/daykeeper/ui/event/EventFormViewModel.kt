@@ -6,10 +6,11 @@ import com.daykeeper.domain.model.Alarm
 import com.daykeeper.domain.model.AlarmRepeat
 import com.daykeeper.domain.model.Event
 import com.daykeeper.domain.model.Reminder
-import com.daykeeper.domain.model.ReminderPreset
 import com.daykeeper.domain.model.ReminderType
 import com.daykeeper.domain.repository.AlarmRepository
+import com.daykeeper.domain.repository.EventRepository
 import com.daykeeper.domain.usecase.CreateEventUseCase
+import com.daykeeper.domain.usecase.UpdateEventUseCase
 import com.daykeeper.reminder.scheduler.KuttappiAlarmController
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,15 +30,47 @@ import javax.inject.Inject
 private val istZone: TimeZone = TimeZone.of("Asia/Kolkata")
 private fun nowLocal() = Clock.System.now().toLocalDateTime(istZone)
 
+/** Default alert presets: 10, 20, and 30 minutes before the event. */
+enum class AlertPresetMinutes(val minutes: Long) {
+    TEN(10L),
+    TWENTY(20L),
+    THIRTY(30L)
+}
+
 @HiltViewModel
 class EventFormViewModel @Inject constructor(
     private val createEventUseCase: CreateEventUseCase,
+    private val updateEventUseCase: UpdateEventUseCase,
+    private val eventRepository: EventRepository,
     private val alarmRepository: AlarmRepository,
     private val alarmController: KuttappiAlarmController
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(EventFormUiState())
     val uiState: StateFlow<EventFormUiState> = _uiState
+
+    fun loadEventForEdit(eventId: Long) {
+        if (_uiState.value.editingEventId == eventId) return
+        viewModelScope.launch {
+            val event = runCatching { eventRepository.getEvent(eventId) }.getOrNull() ?: return@launch
+            val dt = event.startDateTime.toLocalDateTime(istZone)
+            val desc = event.description
+            val hasAlarm = desc.contains("അലാറം") || desc.contains("Alarm", ignoreCase = true)
+            val hasNotif = event.reminderIds.isNotEmpty() || desc.contains("നോട്ടിഫിക്കേഷൻ") || desc.contains("Notification", ignoreCase = true)
+            _uiState.update {
+                it.copy(
+                    editingEventId = event.id,
+                    eventName = event.title,
+                    eventDate = dt.date,
+                    eventTime = dt.time,
+                    location = event.location,
+                    alarmEnabled = hasAlarm,
+                    notificationEnabled = hasNotif,
+                    validationError = null
+                )
+            }
+        }
+    }
 
     fun onEventNameChange(name: String) =
         _uiState.update { it.copy(eventName = name, validationError = null) }
@@ -46,22 +79,35 @@ class EventFormViewModel @Inject constructor(
         _uiState.update { it.copy(eventDate = date, validationError = null) }
 
     fun onEventTimeChange(time: LocalTime) =
-        _uiState.update { it.copy(eventTime = time, validationError = null) }
+        _uiState.update { state ->
+            // Clear custom times if they would now be after the new event time
+            val alarmCustom = state.customAlarmTime?.takeIf { it <= time }
+            val notifCustom = state.customNotificationTime?.takeIf { it <= time }
+            state.copy(
+                eventTime = time,
+                customAlarmTime = alarmCustom,
+                customNotificationTime = notifCustom,
+                validationError = null
+            )
+        }
 
     fun onLocationChange(location: String) =
-        _uiState.update { it.copy(location = location) }
+        _uiState.update { it.copy(location = location, validationError = null) }
 
     fun onAlarmEnabledChange(enabled: Boolean) =
         _uiState.update { it.copy(alarmEnabled = enabled, validationError = null) }
 
-    fun onRemindBeforeChange(preset: ReminderPreset) =
-        _uiState.update { it.copy(remindBefore = preset, customAlarmTime = null) }
+    fun onNotificationEnabledChange(enabled: Boolean) =
+        _uiState.update { it.copy(notificationEnabled = enabled, validationError = null) }
+
+    fun onAlarmPresetChange(preset: AlertPresetMinutes) =
+        _uiState.update { it.copy(alarmPreset = preset, customAlarmTime = null) }
 
     fun onCustomAlarmTimeSelected(time: LocalTime) =
         _uiState.update { it.copy(customAlarmTime = time) }
 
-    fun onNotificationBeforeChange(preset: ReminderPreset) =
-        _uiState.update { it.copy(notificationBefore = preset, customNotificationTime = null) }
+    fun onNotificationPresetChange(preset: AlertPresetMinutes) =
+        _uiState.update { it.copy(notificationPreset = preset, customNotificationTime = null) }
 
     fun onCustomNotificationTimeSelected(time: LocalTime) =
         _uiState.update { it.copy(customNotificationTime = time) }
@@ -69,8 +115,13 @@ class EventFormViewModel @Inject constructor(
     fun onSaveEvent() {
         val state = _uiState.value
         val name = state.eventName.trim()
+        val loc = state.location.trim()
         if (name.isEmpty()) {
-            _uiState.update { it.copy(validationError = "ദയവായി പരിപാടിയുടെ പേര് നൽകുക") }
+            _uiState.update { it.copy(validationError = "Please enter the event name / ദയവായി പരിപാടിയുടെ പേര് നൽകുക") }
+            return
+        }
+        if (loc.isEmpty()) {
+            _uiState.update { it.copy(validationError = "Please enter the location / ദയവായി സ്ഥലം നൽകുക") }
             return
         }
 
@@ -81,18 +132,18 @@ class EventFormViewModel @Inject constructor(
 
         viewModelScope.launch {
             try {
-                val reminders = if (state.alarmEnabled) {
+                val reminders = if (state.notificationEnabled) {
                     val notifMillis = if (state.customNotificationTime != null) {
                         state.eventDate.atTime(state.customNotificationTime).toInstant(istZone).toEpochMilliseconds()
+                            .coerceAtMost(eventMillis)
                     } else {
-                        eventMillis - state.notificationBefore.minutesBefore * 60_000L
+                        eventMillis - state.notificationPreset.minutes * 60_000L
                     }.coerceAtLeast(System.currentTimeMillis() + 5_000L)
                     listOf(
                         Reminder(
-                            eventId = 0L,
+                            eventId = state.editingEventId ?: 0L,
                             triggerAt = Instant.fromEpochMilliseconds(notifMillis),
-                            type = if (state.customNotificationTime == null && state.notificationBefore.minutesBefore == 0L)
-                                ReminderType.AtEventTime else ReminderType.BeforeEvent,
+                            type = ReminderType.BeforeEvent,
                             isEnabled = true
                         )
                     )
@@ -100,28 +151,39 @@ class EventFormViewModel @Inject constructor(
                     emptyList()
                 }
 
-                val alarmLabel = state.customAlarmTime?.let { "കസ്റ്റം (${formatClock12(it)})" }
-                    ?: malayalamPresetLabel(state.remindBefore)
-                val notifLabel = state.customNotificationTime?.let { "കസ്റ്റം (${formatClock12(it)})" }
-                    ?: malayalamPresetLabel(state.notificationBefore)
+                val descParts = mutableListOf<String>()
+                if (state.alarmEnabled) {
+                    val label = state.customAlarmTime?.let { "Custom (${formatClock12(it)})" }
+                        ?: "${state.alarmPreset.minutes} min before"
+                    descParts.add("Alarm: $label")
+                }
+                if (state.notificationEnabled) {
+                    val label = state.customNotificationTime?.let { "Custom (${formatClock12(it)})" }
+                        ?: "${state.notificationPreset.minutes} min before"
+                    descParts.add("Notification: $label")
+                }
 
                 val event = Event(
+                    id = state.editingEventId ?: 0L,
                     title = name,
-                    description = if (state.alarmEnabled) {
-                        "അലാറം: $alarmLabel • നോട്ടിഫിക്കേഷൻ: $notifLabel"
-                    } else "",
+                    description = descParts.joinToString(" • "),
                     startDateTime = eventInstant,
-                    location = state.location.trim(),
+                    location = loc,
                     categoryId = 1L
                 )
 
-                createEventUseCase.execute(event, reminders)
+                if (state.editingEventId != null) {
+                    updateEventUseCase.execute(event, reminders)
+                } else {
+                    createEventUseCase.execute(event, reminders)
+                }
 
                 if (state.alarmEnabled) {
                     val alarmMillis = if (state.customAlarmTime != null) {
                         state.eventDate.atTime(state.customAlarmTime).toInstant(istZone).toEpochMilliseconds()
+                            .coerceAtMost(eventMillis)
                     } else {
-                        eventMillis - state.remindBefore.minutesBefore * 60_000L
+                        eventMillis - state.alarmPreset.minutes * 60_000L
                     }
                     if (alarmMillis > System.currentTimeMillis()) {
                         val alarmDt = Instant.fromEpochMilliseconds(alarmMillis).toLocalDateTime(istZone)
@@ -140,7 +202,7 @@ class EventFormViewModel @Inject constructor(
                             _uiState.update {
                                 it.copy(
                                     isSaving = false,
-                                    validationError = "പരിപാടി സേവ് ചെയ്തു, പക്ഷേ അലാറം സെറ്റ് ചെയ്യാൻ കഴിഞ്ഞില്ല"
+                                    validationError = "Event saved, but could not schedule alarm"
                                 )
                             }
                             return@launch
@@ -150,7 +212,7 @@ class EventFormViewModel @Inject constructor(
 
                 _uiState.update { it.copy(isSaving = false, saveSuccess = true) }
             } catch (e: Exception) {
-                _uiState.update { it.copy(isSaving = false, validationError = "പരിപാടി സേവ് ചെയ്യാൻ കഴിഞ്ഞില്ല") }
+                _uiState.update { it.copy(isSaving = false, validationError = "Could not save event") }
             }
         }
     }
@@ -160,27 +222,17 @@ class EventFormViewModel @Inject constructor(
     }
 }
 
-fun malayalamPresetLabel(preset: ReminderPreset): String = when (preset.minutesBefore) {
-    0L -> "പരിപാടി സമയത്ത്"
-    15L -> "15 മിനിറ്റ് മുമ്പ്"
-    30L -> "30 മിനിറ്റ് മുമ്പ്"
-    60L -> "1 മണിക്കൂർ മുമ്പ്"
-    120L -> "2 മണിക്കൂർ മുമ്പ്"
-    1440L -> "1 ദിവസം മുമ്പ്"
-    2880L -> "2 ദിവസം മുമ്പ്"
-    10080L -> "1 ആഴ്ച മുമ്പ്"
-    else -> preset.name
-}
-
 data class EventFormUiState(
+    val editingEventId: Long? = null,
     val eventName: String = "",
     val eventDate: LocalDate = nowLocal().date,
     val eventTime: LocalTime = nowLocal().time,
     val location: String = "",
     val alarmEnabled: Boolean = false,
-    val remindBefore: ReminderPreset = ReminderPreset.presets[0],
+    val notificationEnabled: Boolean = false,
+    val alarmPreset: AlertPresetMinutes = AlertPresetMinutes.TEN,
     val customAlarmTime: LocalTime? = null,
-    val notificationBefore: ReminderPreset = ReminderPreset.presets[1],
+    val notificationPreset: AlertPresetMinutes = AlertPresetMinutes.TEN,
     val customNotificationTime: LocalTime? = null,
     val isSaving: Boolean = false,
     val saveSuccess: Boolean = false,

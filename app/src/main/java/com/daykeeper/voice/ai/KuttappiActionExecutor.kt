@@ -49,7 +49,8 @@ data class PendingEventDraft(
     val awaitingConfirmation: Boolean = false
 ) {
     fun hasAllRequired(): Boolean =
-        !title.isNullOrBlank() && !date.isNullOrBlank() && !time.isNullOrBlank()
+        !title.isNullOrBlank() && !date.isNullOrBlank() && !time.isNullOrBlank() &&
+            (action != "create_event" || !location.isNullOrBlank())
 
     fun merge(incoming: KuttappiAction): PendingEventDraft {
         val nextAction = when (incoming.action.lowercase().trim()) {
@@ -200,6 +201,9 @@ class KuttappiActionExecutor @Inject constructor(
                 updated.time.isNullOrBlank() ->
                     action.clarification_question?.takeIf { it.isNotBlank() }
                         ?: if (isMalayalam) "എത്ര മണിക്കാണ് ${updated.title}?" else "What time is ${updated.title}?"
+                updated.action == "create_event" && updated.location.isNullOrBlank() ->
+                    action.clarification_question?.takeIf { it.isNotBlank() }
+                        ?: if (isMalayalam) "സ്ഥലം എവിടെയാണ്?" else "Where is the location?"
                 action.needs_clarification && !action.clarification_question.isNullOrBlank() ->
                     action.clarification_question
                 else -> null

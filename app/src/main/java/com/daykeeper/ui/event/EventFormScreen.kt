@@ -39,6 +39,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimeInput
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TimePickerDefaults
 import androidx.compose.material3.rememberTimePickerState
@@ -81,7 +82,7 @@ import kotlinx.datetime.LocalTime
 
 @Composable
 fun EventFormScreen(
-    @Suppress("UNUSED_PARAMETER") eventId: Long? = null,
+    eventId: Long? = null,
     onSave: () -> Unit = {},
     @Suppress("UNUSED_PARAMETER") onCancel: () -> Unit = {},
     onAddWithAi: () -> Unit = {},
@@ -94,11 +95,22 @@ fun EventFormScreen(
     var showCustomAlarmDialog by remember { mutableStateOf(false) }
     var showCustomNotifDialog by remember { mutableStateOf(false) }
 
+    LaunchedEffect(eventId) {
+        if (eventId != null) {
+            viewModel.loadEventForEdit(eventId)
+        }
+    }
+
     LaunchedEffect(uiState.saveSuccess) {
         if (uiState.saveSuccess) {
             viewModel.resetForm()
             onSave()
         }
+    }
+
+    fun oneHourBefore(time: LocalTime): LocalTime {
+        val total = (time.hour * 60 + time.minute - 60).coerceAtLeast(0)
+        return LocalTime(total / 60, total % 60)
     }
 
     fun openDatePicker() {
@@ -123,8 +135,10 @@ fun EventFormScreen(
     }
 
     if (showCustomAlarmDialog) {
-        KuttappiTimePickerDialog(
-            initialTime = uiState.customAlarmTime ?: uiState.eventTime,
+        KuttappiDigitalTimerDialog(
+            title = if (isMl) "അലാറം സമയം" else "Alarm Alert Time",
+            initialTime = uiState.customAlarmTime ?: oneHourBefore(uiState.eventTime),
+            maxTime = uiState.eventTime,
             onDismiss = { showCustomAlarmDialog = false },
             onConfirm = { picked ->
                 viewModel.onCustomAlarmTimeSelected(picked)
@@ -134,8 +148,10 @@ fun EventFormScreen(
     }
 
     if (showCustomNotifDialog) {
-        KuttappiTimePickerDialog(
-            initialTime = uiState.customNotificationTime ?: uiState.eventTime,
+        KuttappiDigitalTimerDialog(
+            title = if (isMl) "നോട്ടിഫിക്കേഷൻ സമയം" else "Notification Time",
+            initialTime = uiState.customNotificationTime ?: oneHourBefore(uiState.eventTime),
+            maxTime = uiState.eventTime,
             onDismiss = { showCustomNotifDialog = false },
             onConfirm = { picked ->
                 viewModel.onCustomNotificationTimeSelected(picked)
@@ -261,7 +277,7 @@ fun EventFormScreen(
                     IosInputRow(
                         icon = Icons.Filled.LocationOn,
                         iconTint = KuttappiColors.Success,
-                        placeholder = if (isMl) "3. സ്ഥലം (ഐച്ഛികം)" else "3. Location (optional)",
+                        placeholder = if (isMl) "3. സ്ഥലം" else "3. Location",
                         value = uiState.location,
                         onValueChange = { viewModel.onLocationChange(it) }
                     )
@@ -298,11 +314,41 @@ fun EventFormScreen(
                 }
             }
 
-            // Group 3: 4. Alarm Details with authentic iOS Segmented Control
+            // Group 3: 4. Alert Details — independent Alarm & Notification Yes/No toggles
             item {
                 Column {
-                    IosSectionHeader(title = if (isMl) "4. അലാറം വിശദാംശങ്ങൾ" else "4. Alarm Details")
+                    IosSectionHeader(title = if (isMl) "4. അലർട്ട് വിശദാംശങ്ങൾ" else "4. Alert Details")
                     IosCard(contentPadding = 14.dp) {
+                        // Alarm section (independent Yes/No)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Filled.Alarm,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                    tint = KuttappiColors.Warning
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    if (isMl) "അലാറം" else "Alarm",
+                                    style = KuttappiType.cardHeading.copy(fontSize = 15.sp)
+                                )
+                            }
+                            if (uiState.alarmEnabled) {
+                                IosPillChip(
+                                    label = uiState.customAlarmTime?.let {
+                                        if (isMl) "കസ്റ്റം (${formatTime12(it)})" else "Custom (${formatTime12(it)})"
+                                    } ?: if (isMl) "കസ്റ്റം" else "Custom",
+                                    selected = uiState.customAlarmTime != null,
+                                    onClick = { showCustomAlarmDialog = true }
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
                         IosSegmentedToggle(
                             firstLabel = if (isMl) "വേണ്ട" else "No",
                             secondLabel = if (isMl) "അതെ" else "Yes",
@@ -310,98 +356,79 @@ fun EventFormScreen(
                             onSelectFirst = { viewModel.onAlarmEnabledChange(false) },
                             onSelectSecond = { viewModel.onAlarmEnabledChange(true) }
                         )
-
                         AnimatedVisibility(visible = uiState.alarmEnabled) {
-                            val quickPresets = remember {
-                                ReminderPreset.presets.filter { it.minutesBefore in setOf(15L, 30L, 60L) }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                AlertPresetMinutes.entries.forEach { preset ->
+                                    IosPillChip(
+                                        label = if (isMl) "${preset.minutes} മിനിറ്റ്" else "${preset.minutes} min",
+                                        selected = uiState.customAlarmTime == null && uiState.alarmPreset == preset,
+                                        onClick = { viewModel.onAlarmPresetChange(preset) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
                             }
-                            Column(modifier = Modifier.padding(top = 16.dp)) {
-                                // Alarm remind heading + Custom button on the right
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                        Icon(
-                                            Icons.Filled.Alarm,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp),
-                                            tint = KuttappiColors.Warning
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            if (isMl) "എപ്പോൾ ഓർമ്മിപ്പിക്കണം?" else "When should I remind you?",
-                                            style = KuttappiType.cardHeading.copy(fontSize = 14.sp)
-                                        )
-                                    }
-                                    IosPillChip(
-                                        label = uiState.customAlarmTime?.let {
-                                            if (isMl) "കസ്റ്റം (${formatTime12(it)})" else "Custom (${formatTime12(it)})"
-                                        } ?: if (isMl) "കസ്റ്റം" else "Custom",
-                                        selected = uiState.customAlarmTime != null,
-                                        onClick = { showCustomAlarmDialog = true }
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    quickPresets.forEach { preset ->
-                                        IosPillChip(
-                                            label = if (isMl) malayalamPresetLabel(preset) else englishShortPreset(preset),
-                                            selected = uiState.customAlarmTime == null && uiState.remindBefore == preset,
-                                            onClick = { viewModel.onRemindBeforeChange(preset) },
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
-                                }
+                        }
 
-                                Spacer(modifier = Modifier.height(14.dp))
-                                IosHairlineDivider()
-                                Spacer(modifier = Modifier.height(14.dp))
+                        Spacer(modifier = Modifier.height(16.dp))
+                        IosHairlineDivider()
+                        Spacer(modifier = Modifier.height(16.dp))
 
-                                // Notification heading + Custom button on the right
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                        Icon(
-                                            Icons.Filled.Notifications,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp),
-                                            tint = KuttappiColors.Success
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            if (isMl) "എപ്പോൾ നോട്ടിഫിക്കേഷൻ അയക്കണം?" else "When to notify?",
-                                            style = KuttappiType.cardHeading.copy(fontSize = 14.sp)
-                                        )
-                                    }
+                        // Notification section (independent Yes/No)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Filled.Notifications,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                    tint = KuttappiColors.Success
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    if (isMl) "നോട്ടിഫിക്കേഷൻ" else "Notification",
+                                    style = KuttappiType.cardHeading.copy(fontSize = 15.sp)
+                                )
+                            }
+                            if (uiState.notificationEnabled) {
+                                IosPillChip(
+                                    label = uiState.customNotificationTime?.let {
+                                        if (isMl) "കസ്റ്റം (${formatTime12(it)})" else "Custom (${formatTime12(it)})"
+                                    } ?: if (isMl) "കസ്റ്റം" else "Custom",
+                                    selected = uiState.customNotificationTime != null,
+                                    onClick = { showCustomNotifDialog = true }
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        IosSegmentedToggle(
+                            firstLabel = if (isMl) "വേണ്ട" else "No",
+                            secondLabel = if (isMl) "അതെ" else "Yes",
+                            isSecondSelected = uiState.notificationEnabled,
+                            onSelectFirst = { viewModel.onNotificationEnabledChange(false) },
+                            onSelectSecond = { viewModel.onNotificationEnabledChange(true) }
+                        )
+                        AnimatedVisibility(visible = uiState.notificationEnabled) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                AlertPresetMinutes.entries.forEach { preset ->
                                     IosPillChip(
-                                        label = uiState.customNotificationTime?.let {
-                                            if (isMl) "കസ്റ്റം (${formatTime12(it)})" else "Custom (${formatTime12(it)})"
-                                        } ?: if (isMl) "കസ്റ്റം" else "Custom",
-                                        selected = uiState.customNotificationTime != null,
-                                        onClick = { showCustomNotifDialog = true }
+                                        label = if (isMl) "${preset.minutes} മിനിറ്റ്" else "${preset.minutes} min",
+                                        selected = uiState.customNotificationTime == null && uiState.notificationPreset == preset,
+                                        onClick = { viewModel.onNotificationPresetChange(preset) },
+                                        modifier = Modifier.weight(1f)
                                     )
-                                }
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    quickPresets.forEach { preset ->
-                                        IosPillChip(
-                                            label = if (isMl) malayalamPresetLabel(preset) else englishShortPreset(preset),
-                                            selected = uiState.customNotificationTime == null && uiState.notificationBefore == preset,
-                                            onClick = { viewModel.onNotificationBeforeChange(preset) },
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
                                 }
                             }
                         }
@@ -602,6 +629,110 @@ private fun formatTime12(time: LocalTime): String {
     }
     val ampm = if (time.hour >= 12) "PM" else "AM"
     return "%d:%02d %s".format(hour12, time.minute, ampm)
+}
+
+/**
+ * Digital timer input dialog (NO analog clock dial) restricted so custom alert time
+ * cannot be set after the event's time.
+ */
+@Composable
+private fun KuttappiDigitalTimerDialog(
+    title: String,
+    initialTime: LocalTime,
+    maxTime: LocalTime,
+    onDismiss: () -> Unit,
+    onConfirm: (LocalTime) -> Unit
+) {
+    val isMl = LocalIsMalayalam.current
+    val state = rememberTimePickerState(
+        initialHour = initialTime.hour,
+        initialMinute = initialTime.minute,
+        is24Hour = false
+    )
+    val picked = LocalTime(state.hour, state.minute)
+    val isAfterEvent = picked > maxTime
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp),
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = title,
+                    style = Typography.titleMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = if (isMl) "പരിപാടി സമയം: ${formatTime12(maxTime)}" else "Event time: ${formatTime12(maxTime)}",
+                    style = KuttappiType.caption.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                TimeInput(
+                    state = state,
+                    colors = TimePickerDefaults.colors(
+                        timeSelectorSelectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        timeSelectorSelectedContentColor = MaterialTheme.colorScheme.primary,
+                        periodSelectorSelectedContainerColor = MaterialTheme.colorScheme.primary,
+                        periodSelectorSelectedContentColor = MaterialTheme.colorScheme.onPrimary
+                    )
+                )
+
+                if (isAfterEvent) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = if (isMl) "പരിപാടി സമയത്തിന് ശേഷം അലർട്ട് വെക്കാൻ കഴിയില്ല."
+                        else "Alert time cannot be after the event time.",
+                        style = KuttappiType.caption.copy(color = KuttappiColors.Error),
+                        textAlign = TextAlign.Center
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text(if (isMl) "റദ്ദാക്കുക" else "Cancel", style = Typography.labelLarge)
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    GlassButton(
+                        enabled = !isAfterEvent,
+                        onClick = { onConfirm(picked) },
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            if (isMl) "ശരി" else "OK",
+                            color = Color.White,
+                            style = Typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

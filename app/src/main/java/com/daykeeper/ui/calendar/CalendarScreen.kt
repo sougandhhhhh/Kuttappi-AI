@@ -24,9 +24,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Notifications
@@ -213,7 +215,7 @@ fun CalendarScreen(
             DayDetailsSection(
                 date = selectedDate,
                 items = selectedItems,
-                onToggleAlarm = { id, enabled -> viewModel.toggleAlarm(id, enabled) },
+                onEdit = { onEventClick(it.id) },
                 onDelete = { itemToDelete = it },
                 onAddClick = onAddClick,
                 modifier = Modifier
@@ -392,7 +394,7 @@ private fun IndicatorDot(color: Color) {
 private fun DayDetailsSection(
     date: LocalDate,
     items: List<CalendarItem>,
-    onToggleAlarm: (Long, Boolean) -> Unit,
+    onEdit: (CalendarItem) -> Unit,
     onDelete: (CalendarItem) -> Unit,
     onAddClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -483,15 +485,28 @@ private fun DayDetailsSection(
                             }
                             Spacer(modifier = Modifier.width(KuttappiSpacing.md))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = item.title,
-                                    style = KuttappiType.body.copy(
-                                        fontWeight = FontWeight.SemiBold,
-                                        textDecoration = if (item.isCompleted) TextDecoration.LineThrough else TextDecoration.None
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = item.title,
+                                        style = KuttappiType.body.copy(
+                                            fontWeight = FontWeight.SemiBold
+                                        )
                                     )
-                                )
+                                    if (item.hasAlarm) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(Icons.Filled.Alarm, contentDescription = "Alarm set", tint = KuttappiColors.Warning, modifier = Modifier.size(14.dp))
+                                            Icon(Icons.Filled.Check, contentDescription = null, tint = KuttappiColors.Success, modifier = Modifier.size(11.dp))
+                                        }
+                                    }
+                                    if (item.hasNotification) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(Icons.Filled.Notifications, contentDescription = "Notification set", tint = KuttappiColors.Success, modifier = Modifier.size(14.dp))
+                                            Icon(Icons.Filled.Check, contentDescription = null, tint = KuttappiColors.Success, modifier = Modifier.size(11.dp))
+                                        }
+                                    }
+                                }
                                 Text(
-                                    text = "${formatTime12(item.time)} • ${item.type.name.lowercase().replaceFirstChar { it.uppercase() }}",
+                                    text = formatTime12(item.time),
                                     style = KuttappiType.caption.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 )
                                 if (item.location.isNotBlank()) {
@@ -510,10 +525,20 @@ private fun DayDetailsSection(
                                     }
                                 }
                             }
-                            if (item.type == CalendarItemType.ALARM) {
-                                Switch(checked = item.isEnabled, onCheckedChange = { onToggleAlarm(item.id, it) })
-                                Spacer(modifier = Modifier.width(8.dp))
+                            GlassIconButton(
+                                onClick = { onEdit(item) },
+                                size = 40.dp,
+                                containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                isAccent = false
+                            ) {
+                                Icon(
+                                    Icons.Filled.Edit,
+                                    contentDescription = "Edit",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
                             }
+                            Spacer(modifier = Modifier.width(8.dp))
                             GlassIconButton(
                                 onClick = { onDelete(item) },
                                 size = 42.dp,

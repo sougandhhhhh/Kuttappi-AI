@@ -108,10 +108,12 @@ import kotlin.math.sin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import com.daykeeper.ui.calendar.CalendarScreen
 import com.daykeeper.ui.event.EventFormScreen
 import com.daykeeper.ui.theme.DayKeeperTheme
@@ -374,7 +376,11 @@ fun KuttappiApp() {
                 )
             }
             composable("upcoming") {
-                UpcomingScreen()
+                UpcomingScreen(
+                    onEditEvent = { eventId ->
+                        navController.navigate("edit/$eventId")
+                    }
+                )
             }
             composable("add") {
                 EventFormScreen(
@@ -399,9 +405,32 @@ fun KuttappiApp() {
                     }
                 )
             }
+            composable(
+                route = "edit/{eventId}",
+                arguments = listOf(navArgument("eventId") { type = NavType.LongType })
+            ) { entry ->
+                val eventId = entry.arguments?.getLong("eventId")
+                EventFormScreen(
+                    eventId = eventId,
+                    onSave = {
+                        navController.popBackStack()
+                    },
+                    onCancel = {
+                        navController.popBackStack()
+                    },
+                    onAddWithAi = {
+                        navController.navigate("ai") {
+                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
+                        }
+                    }
+                )
+            }
             composable("calendar") {
                 CalendarScreen(
-                    onEventClick = {},
+                    onEventClick = { eventId ->
+                        navController.navigate("edit/$eventId")
+                    },
                     onAddClick = {
                         navController.navigate("add") {
                             popUpTo(navController.graph.findStartDestination().id) { saveState = true }

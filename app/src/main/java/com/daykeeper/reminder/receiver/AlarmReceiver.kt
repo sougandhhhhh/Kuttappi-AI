@@ -15,6 +15,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.daykeeper.domain.model.AlarmRepeat
 import com.daykeeper.domain.repository.AlarmRepository
+import com.daykeeper.reminder.AlarmRingActivity
 import com.daykeeper.reminder.scheduler.KuttappiAlarmController
 import com.daykeeper.ui.MainActivity
 import dagger.hilt.android.AndroidEntryPoint
@@ -41,6 +42,20 @@ class AlarmReceiver : BroadcastReceiver() {
         val vibrateEnabled = intent.getBooleanExtra("vibrate_enabled", true)
 
         showAlarmNotification(context, alarmId, title, soundEnabled, vibrateEnabled)
+
+        // Launch full-screen ringing alarm popup immediately so it behaves like a real phone alarm
+        runCatching {
+            val ringIntent = Intent(context, AlarmRingActivity::class.java).apply {
+                putExtra("alarm_id", alarmId)
+                putExtra("alarm_title", title)
+                putExtra("sound_enabled", soundEnabled)
+                putExtra("vibrate_enabled", vibrateEnabled)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }
+            context.startActivity(ringIntent)
+        }
 
         if (alarmId == -1L) return
         val pendingResult = goAsync()
@@ -93,13 +108,30 @@ class AlarmReceiver : BroadcastReceiver() {
             manager.createNotificationChannel(channel)
         }
 
-        val openIntent = Intent(context, MainActivity::class.java).apply {
+        val ringIntent = Intent(context, AlarmRingActivity::class.java).apply {
+            putExtra("alarm_id", alarmId)
+            putExtra("alarm_title", title)
+            putExtra("sound_enabled", soundEnabled)
+            putExtra("vibrate_enabled", vibrateEnabled)
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val pi = PendingIntent.getActivity(
             context,
             alarmId.toInt(),
-            openIntent,
+            ringIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+        val dismissIntent = Intent(context, AlarmRingActivity::class.java).apply {
+            putExtra("alarm_id", alarmId)
+            putExtra("alarm_title", title)
+            putExtra("dismiss_only", true)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val dismissPi = PendingIntent.getActivity(
+            context,
+            alarmId.toInt() + 50_000,
+            dismissIntent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
@@ -114,7 +146,7 @@ class AlarmReceiver : BroadcastReceiver() {
             .setAutoCancel(true)
             .setContentIntent(pi)
             .setFullScreenIntent(pi, true)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Dismiss", pi)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Dismiss", dismissPi)
 
         if (!soundEnabled) {
             builder.setSilent(true)

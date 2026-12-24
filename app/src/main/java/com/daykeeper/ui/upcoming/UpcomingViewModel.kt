@@ -102,48 +102,36 @@ class UpcomingViewModel @Inject constructor(
 
     private fun rebuildList() {
         val nowInstant = Clock.System.now()
-        val nowMillis = nowInstant.toEpochMilliseconds()
         val today = nowInstant.toLocalDateTime(istZone).date
         val maxDate = _uiState.value.selectedRange.days?.let { today.plus(it, DateTimeUnit.DAY) }
 
         val items = mutableListOf<CalendarItem>()
 
-        allAlarms.forEach { alarm ->
-            // Only strictly future alarms in Upcoming (past/attended stay in Calendar)
-            val isFuture = alarm.triggerAtMillis >= nowMillis
-            val inRange = isFuture && alarm.date >= today && (maxDate == null || alarm.date <= maxDate)
-            if (inRange) {
-                items.add(
-                    CalendarItem(
-                        id = alarm.id,
-                        type = CalendarItemType.ALARM,
-                        title = alarm.title,
-                        subtitle = alarm.repeat.label,
-                        location = "",
-                        date = alarm.date,
-                        time = alarm.time,
-                        isEnabled = alarm.isEnabled
-                    )
-                )
-            }
-        }
-
+        // Upcoming shows strictly future EVENTS only (with alarm/notification badges)
         allEvents.forEach { event ->
             val dt = event.startDateTime.toLocalDateTime(istZone)
-            // Only strictly future events in Upcoming (past/attended stay in Calendar)
             val isFuture = event.startDateTime >= nowInstant
             val inRange = isFuture && dt.date >= today && (maxDate == null || dt.date <= maxDate)
             if (inRange && event.status != EventStatus.Cancelled) {
+                val desc = event.description
+                val hasMatchingAlarm = allAlarms.any { alarm ->
+                    alarm.date == dt.date && alarm.title.equals(event.title, ignoreCase = true)
+                } || desc.contains("അലാറം") || desc.contains("Alarm", ignoreCase = true)
+                val hasMatchingNotif = event.categoryId == 2L || event.reminderIds.isNotEmpty() ||
+                    desc.contains("നോട്ടിഫിക്കേഷൻ") || desc.contains("Notification", ignoreCase = true)
+
                 items.add(
                     CalendarItem(
                         id = event.id,
                         type = if (event.categoryId == 2L) CalendarItemType.REMINDER else CalendarItemType.EVENT,
                         title = event.title,
-                        subtitle = event.description,
+                        subtitle = desc,
                         location = event.location,
                         date = dt.date,
                         time = dt.time,
-                        isCompleted = event.status == EventStatus.Completed
+                        isCompleted = event.status == EventStatus.Completed,
+                        hasAlarm = hasMatchingAlarm,
+                        hasNotification = hasMatchingNotif
                     )
                 )
             }

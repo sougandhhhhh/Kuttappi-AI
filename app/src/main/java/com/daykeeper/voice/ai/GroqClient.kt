@@ -212,7 +212,7 @@ class GroqClient @Inject constructor() {
             - For creating an event, alarm, or reminder:
               * Extract every detail mentioned into: title, date (YYYY-MM-DD), time (HH:mm 24-hour), location (optional), alarm_enabled (optional boolean), repeat.
               * Carry forward all values already in CURRENT PENDING DRAFT unless the user changes them.
-              * Only if a REQUIRED detail (title, date, or time) is missing OR AM/PM is genuinely ambiguous:
+              * Only if a REQUIRED detail (title, date, time, or location for create_event) is missing OR AM/PM is genuinely ambiguous:
                 Set needs_clarification = true, confirmed = false, and ask a SHORT natural Malayalam question ONLY for what is missing.
               * Once title, date, AND time are ALL known:
                 - If the user has NOT yet confirmed (first time all details are present, or user just changed a detail):

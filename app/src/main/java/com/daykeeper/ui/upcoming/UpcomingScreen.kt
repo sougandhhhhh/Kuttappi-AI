@@ -19,7 +19,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Notifications
@@ -75,6 +77,7 @@ private val istZone = TimeZone.of("Asia/Kolkata")
 
 @Composable
 fun UpcomingScreen(
+    onEditEvent: (Long) -> Unit = {},
     viewModel: UpcomingViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -281,7 +284,7 @@ fun UpcomingScreen(
                             AgendaSection(
                                 title = header,
                                 items = dayItems,
-                                onToggleAlarm = { id, en -> viewModel.toggleAlarm(id, en) },
+                                onEdit = { onEditEvent(it.id) },
                                 onDelete = { itemToDelete = it }
                             )
                         }
@@ -297,7 +300,7 @@ fun UpcomingScreen(
 private fun AgendaSection(
     title: String,
     items: List<CalendarItem>,
-    onToggleAlarm: (Long, Boolean) -> Unit,
+    onEdit: (CalendarItem) -> Unit,
     onDelete: (CalendarItem) -> Unit
 ) {
     Column {
@@ -306,7 +309,7 @@ private fun AgendaSection(
             items.forEachIndexed { index, item ->
                 UpcomingRow(
                     item = item,
-                    onToggleAlarm = { onToggleAlarm(item.id, it) },
+                    onEdit = { onEdit(item) },
                     onDelete = { onDelete(item) }
                 )
                 if (index < items.lastIndex) {
@@ -320,19 +323,10 @@ private fun AgendaSection(
 @Composable
 private fun UpcomingRow(
     item: CalendarItem,
-    onToggleAlarm: (Boolean) -> Unit,
+    onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val accent = when (item.type) {
-        CalendarItemType.ALARM -> KuttappiColors.Warning
-        CalendarItemType.REMINDER -> KuttappiColors.Success
-        CalendarItemType.EVENT -> KuttappiColors.Info
-    }
-    val icon = when (item.type) {
-        CalendarItemType.ALARM -> Icons.Filled.Alarm
-        CalendarItemType.REMINDER -> Icons.Filled.Notifications
-        CalendarItemType.EVENT -> Icons.Filled.Event
-    }
+    val accent = KuttappiColors.Info
     val timeLabel = formatTime12(item.time)
 
     Row(
@@ -348,17 +342,30 @@ private fun UpcomingRow(
                 .background(accent.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+            Icon(Icons.Filled.Event, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
         }
         Spacer(modifier = Modifier.width(KuttappiSpacing.md))
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = item.title,
-                style = KuttappiType.cardHeading.copy(
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textDecoration = if (item.isCompleted) TextDecoration.LineThrough else TextDecoration.None
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = item.title,
+                    style = KuttappiType.cardHeading.copy(
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                 )
-            )
+                if (item.hasAlarm) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Alarm, contentDescription = "Alarm set", tint = KuttappiColors.Warning, modifier = Modifier.size(14.dp))
+                        Icon(Icons.Filled.Check, contentDescription = null, tint = KuttappiColors.Success, modifier = Modifier.size(11.dp))
+                    }
+                }
+                if (item.hasNotification) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Notifications, contentDescription = "Notification set", tint = KuttappiColors.Success, modifier = Modifier.size(14.dp))
+                        Icon(Icons.Filled.Check, contentDescription = null, tint = KuttappiColors.Success, modifier = Modifier.size(11.dp))
+                    }
+                }
+            }
             Text(
                 text = timeLabel,
                 style = KuttappiType.secondary.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -379,10 +386,20 @@ private fun UpcomingRow(
                 }
             }
         }
-        if (item.type == CalendarItemType.ALARM) {
-            Switch(checked = item.isEnabled, onCheckedChange = onToggleAlarm)
-            Spacer(modifier = Modifier.width(8.dp))
+        GlassIconButton(
+            onClick = onEdit,
+            size = 40.dp,
+            containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+            isAccent = false
+        ) {
+            Icon(
+                Icons.Filled.Edit,
+                contentDescription = "Edit",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
+            )
         }
+        Spacer(modifier = Modifier.width(8.dp))
         GlassIconButton(
             onClick = onDelete,
             size = 42.dp,
