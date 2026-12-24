@@ -15,6 +15,8 @@ interface VoiceOutputEngine {
         onError: () -> Unit = {}
     )
 
+    fun setPreferredLanguage(isMalayalam: Boolean) {}
+
     fun stop()
     fun shutdown()
 }

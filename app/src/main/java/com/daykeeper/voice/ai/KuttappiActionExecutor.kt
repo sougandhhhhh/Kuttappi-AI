@@ -25,10 +25,75 @@ import javax.inject.Singleton
 
 data class ActionExecutionResult(
     val success: Boolean,
-    val spokenResponseMl: String,
+    val spokenResponse: String,
     val expectsFollowUp: Boolean = false,
     val resetContext: Boolean = true
 )
+
+/**
+ * Holds partially filled event/alarm/reminder details across voice turns
+ * until every required slot is filled AND the user confirms saving.
+ */
+data class PendingEventDraft(
+    val action: String = "create_event",
+    val title: String? = null,
+    val description: String? = null,
+    val location: String? = null,
+    val date: String? = null,
+    val time: String? = null,
+    val endTime: String? = null,
+    val repeat: String = "none",
+    val alarmEnabled: Boolean? = null,
+    val reminderMinutesBefore: Int = 0,
+    val awaitingConfirmation: Boolean = false
+) {
+    fun hasAllRequired(): Boolean =
+        !title.isNullOrBlank() && !date.isNullOrBlank() && !time.isNullOrBlank()
+
+    fun merge(incoming: KuttappiAction): PendingEventDraft {
+        val nextAction = when (incoming.action.lowercase().trim()) {
+            "create_alarm", "create_reminder", "create_event" -> incoming.action.lowercase().trim()
+            else -> action
+        }
+        return copy(
+            action = nextAction,
+            title = incoming.title?.takeIf { it.isNotBlank() } ?: title,
+            description = incoming.description?.takeIf { it.isNotBlank() } ?: description,
+            location = incoming.location?.takeIf { it.isNotBlank() } ?: location,
+            date = incoming.date?.takeIf { it.isNotBlank() } ?: date,
+            time = incoming.time?.takeIf { it.isNotBlank() } ?: time,
+            endTime = incoming.end_time?.takeIf { it.isNotBlank() } ?: endTime,
+            repeat = incoming.repeat?.takeIf { it.isNotBlank() } ?: repeat,
+            alarmEnabled = incoming.alarm_enabled ?: alarmEnabled,
+            reminderMinutesBefore = incoming.reminder_minutes_before ?: reminderMinutesBefore
+        )
+    }
+
+    fun toPromptSummary(): String = buildString {
+        appendLine("action=$action")
+        appendLine("title=${title ?: "MISSING"}")
+        appendLine("date=${date ?: "MISSING"}")
+        appendLine("time=${time ?: "MISSING"}")
+        appendLine("location=${location ?: "not specified"}")
+        appendLine("repeat=$repeat")
+        appendLine("alarm_enabled=${alarmEnabled ?: "not specified"}")
+        appendLine("awaiting_confirmation=$awaitingConfirmation")
+    }.trim()
+
+    fun toAction(): KuttappiAction = KuttappiAction(
+        action = action,
+        title = title,
+        description = description,
+        location = location,
+        date = date,
+        time = time,
+        end_time = endTime,
+        repeat = repeat,
+        alarm_enabled = alarmEnabled,
+        reminder_minutes_before = reminderMinutesBefore,
+        confirmed = true
+    )
+}
 
 @Singleton
 class KuttappiActionExecutor @Inject constructor(
@@ -55,75 +120,214 @@ class KuttappiActionExecutor @Inject constructor(
         return sb.toString().trim()
     }
 
-    suspend fun execute(action: KuttappiAction): ActionExecutionResult {
+    /**
+     * Handles the multi-turn slot-filling + confirmation workflow.
+     * Never saves a create_* item until all required fields are filled AND user confirms.
+     */
+    suspend fun executeWithDraft(
+        action: KuttappiAction,
+        currentDraft: PendingEventDraft?,
+        isMalayalam: Boolean,
+        userConfirmedHint: Boolean
+    ): Pair<ActionExecutionResult, PendingEventDraft?> {
+        val kind = action.action.lowercase().trim()
+
+        // Cancellation always clears the draft
+        if (kind == "cancel") {
+            return ActionExecutionResult(
+                success = true,
+                spokenResponse = action.spoken_response
+                    ?: if (isMalayalam) "ശരി, റദ്ദാക്കി." else "Okay, cancelled.",
+                expectsFollowUp = false,
+                resetContext = true
+            ) to null
+        }
+
+        // Immediate non-create queries & edits/deletes
+        if (currentDraft == null && kind in setOf(
+                "get_calendar_events", "get_upcoming_events", "get_current_date_time",
+                "edit_alarm", "delete_alarm", "edit_reminder", "edit_event", "delete_reminder", "delete_event"
+            )
+        ) {
+            return execute(action, isMalayalam) to null
+        }
+
+        // Slot-filling for create_event / create_alarm / create_reminder (or continuing an active draft)
+        val isCreateFlow = currentDraft != null || kind in setOf("create_event", "create_alarm", "create_reminder", "clarify")
+        if (isCreateFlow) {
+            val baseDraft = currentDraft ?: PendingEventDraft(
+                action = if (kind in setOf("create_alarm", "create_reminder", "create_event")) kind else "create_event"
+            )
+            val updated = baseDraft.merge(action)
+
+            // Check if the user is confirming an already-repeated draft
+            val isConfirming = baseDraft.awaitingConfirmation && (action.confirmed || userConfirmedHint)
+            if (isConfirming && updated.hasAllRequired()) {
+                // Save now!
+                val saveResult = execute(updated.toAction(), isMalayalam)
+                return if (saveResult.success) {
+                    saveResult to null
+                } else {
+                    // e.g. time is in the past -> ask again with draft preserved
+                    saveResult to updated.copy(awaitingConfirmation = false, time = null)
+                }
+            }
+
+            // If still missing required details, ask specifically for what's missing
+            val missingPrompt = when {
+                updated.title.isNullOrBlank() ->
+                    action.clarification_question?.takeIf { it.isNotBlank() }
+                        ?: if (isMalayalam) "പരിപാടിയുടെ പേര് എന്താണ്?" else "What is the event name?"
+                updated.date.isNullOrBlank() ->
+                    action.clarification_question?.takeIf { it.isNotBlank() }
+                        ?: if (isMalayalam) "ഏത് ദിവസമാണ് ${updated.title}?" else "Which date is ${updated.title}?"
+                updated.time.isNullOrBlank() ->
+                    action.clarification_question?.takeIf { it.isNotBlank() }
+                        ?: if (isMalayalam) "എത്ര മണിക്കാണ് ${updated.title}?" else "What time is ${updated.title}?"
+                action.needs_clarification && !action.clarification_question.isNullOrBlank() ->
+                    action.clarification_question
+                else -> null
+            }
+
+            if (missingPrompt != null) {
+                return ActionExecutionResult(
+                    success = true,
+                    spokenResponse = missingPrompt,
+                    expectsFollowUp = true,
+                    resetContext = false
+                ) to updated.copy(awaitingConfirmation = false)
+            }
+
+            // All required details are present -> REPEAT everything and ask for confirmation!
+            val summary = buildConfirmationPrompt(updated, isMalayalam)
+            return ActionExecutionResult(
+                success = true,
+                spokenResponse = summary,
+                expectsFollowUp = true,
+                resetContext = false
+            ) to updated.copy(awaitingConfirmation = true)
+        }
+
+        return execute(action, isMalayalam) to null
+    }
+
+    private fun buildConfirmationPrompt(draft: PendingEventDraft, isMalayalam: Boolean): String {
+        val dateText = draft.date?.let {
+            runCatching {
+                val d = LocalDate.parse(it)
+                val mon = d.month.name.take(3).lowercase().replaceFirstChar { c -> c.uppercase() }
+                "${d.dayOfMonth} $mon ${d.year}"
+            }.getOrDefault(it)
+        }.orEmpty()
+
+        val timeText = draft.time?.let {
+            runCatching {
+                val t = LocalTime.parse(it)
+                val h12 = when {
+                    t.hour == 0 -> 12
+                    t.hour > 12 -> t.hour - 12
+                    else -> t.hour
+                }
+                val ampm = if (t.hour >= 12) "PM" else "AM"
+                "%d:%02d %s".format(h12, t.minute, ampm)
+            }.getOrDefault(it)
+        }.orEmpty()
+
+        val locPart = draft.location?.takeIf { it.isNotBlank() }?.let {
+            if (isMalayalam) ", സ്ഥലം $it" else ", at $it"
+        }.orEmpty()
+
+        val alarmPart = if (draft.action == "create_alarm" || draft.alarmEnabled == true) {
+            if (isMalayalam) ", അലാറം ഓൺ" else ", with alarm"
+        } else ""
+
+        return if (isMalayalam) {
+            "ശരി, ഞാൻ ആവർത്തിക്കാം: ${draft.title}, തീയതി $dateText, സമയം $timeText$locPart$alarmPart. ഇത് സേവ് ചെയ്യട്ടെ?"
+        } else {
+            "Got it. Let me repeat: ${draft.title} on $dateText at $timeText$locPart$alarmPart. Should I save this?"
+        }
+    }
+
+    suspend fun execute(action: KuttappiAction, isMalayalam: Boolean = false): ActionExecutionResult {
         if (action.needs_clarification && !action.clarification_question.isNullOrBlank()) {
             return ActionExecutionResult(
                 success = true,
-                spokenResponseMl = action.clarification_question,
+                spokenResponse = action.clarification_question,
                 expectsFollowUp = true,
                 resetContext = false
             )
         }
 
         return when (action.action.lowercase().trim()) {
-            "create_alarm" -> createAlarm(action)
-            "edit_alarm" -> editAlarm(action)
-            "delete_alarm" -> deleteAlarm(action)
-            "create_reminder" -> createEventOrReminder(action, isReminder = true)
-            "create_event" -> createEventOrReminder(action, isReminder = false)
-            "edit_reminder", "edit_event" -> editEvent(action)
-            "delete_reminder", "delete_event" -> deleteEvent(action)
-            "get_calendar_events" -> getCalendarEvents(action)
-            "get_upcoming_events" -> getUpcomingEvents()
-            "get_current_date_time" -> getCurrentDateTime()
+            "create_alarm" -> createAlarm(action, isMalayalam)
+            "edit_alarm" -> editAlarm(action, isMalayalam)
+            "delete_alarm" -> deleteAlarm(action, isMalayalam)
+            "create_reminder" -> createEventOrReminder(action, isReminder = true, isMalayalam = isMalayalam)
+            "create_event" -> createEventOrReminder(action, isReminder = false, isMalayalam = isMalayalam)
+            "edit_reminder", "edit_event" -> editEvent(action, isMalayalam)
+            "delete_reminder", "delete_event" -> deleteEvent(action, isMalayalam)
+            "get_calendar_events" -> getCalendarEvents(action, isMalayalam)
+            "get_upcoming_events" -> getUpcomingEvents(isMalayalam)
+            "get_current_date_time" -> getCurrentDateTime(isMalayalam)
             "cancel" -> ActionExecutionResult(
                 success = true,
-                spokenResponseMl = action.spoken_response ?: "ശരി, റദ്ദാക്കി.",
+                spokenResponse = action.spoken_response
+                    ?: if (isMalayalam) "ശരി, റദ്ദാക്കി." else "Okay, cancelled.",
                 expectsFollowUp = false,
                 resetContext = true
             )
             else -> ActionExecutionResult(
                 success = false,
-                spokenResponseMl = action.clarification_question
+                spokenResponse = action.clarification_question
                     ?: action.spoken_response
-                    ?: "എനിക്ക് മനസ്സിലായില്ല, ഒന്നുകൂടി പറയാമോ?",
+                    ?: if (isMalayalam) "എനിക്ക് മനസ്സിലായില്ല, ഒന്നുകൂടി പറയാമോ?" else "I didn't catch that. Could you repeat?",
                 expectsFollowUp = true,
                 resetContext = false
             )
         }
     }
 
-    private suspend fun createAlarm(action: KuttappiAction): ActionExecutionResult {
+    private suspend fun createAlarm(action: KuttappiAction, isMalayalam: Boolean): ActionExecutionResult {
         val dateStr = action.date ?: return ActionExecutionResult(
             success = false,
-            spokenResponseMl = "ഏത് ദിവസമാണ് അലാറം വെക്കേണ്ടത്?",
+            spokenResponse = if (isMalayalam) "ഏത് ദിവസമാണ് അലാറം വെക്കേണ്ടത്?" else "Which date should I set the alarm?",
             expectsFollowUp = true,
             resetContext = false
         )
         val timeStr = action.time ?: return ActionExecutionResult(
             success = false,
-            spokenResponseMl = "എത്ര മണിക്കാണ് അലാറം വെക്കേണ്ടത്?",
+            spokenResponse = if (isMalayalam) "എത്ര മണിക്കാണ് അലാറം വെക്കേണ്ടത്?" else "What time should I set the alarm?",
             expectsFollowUp = true,
             resetContext = false
         )
 
         val date = runCatching { LocalDate.parse(dateStr) }.getOrNull()
-            ?: return ActionExecutionResult(false, "തീയതി ശരിയല്ല, ഒന്നുകൂടി പറയാമോ?", expectsFollowUp = true, resetContext = false)
+            ?: return ActionExecutionResult(
+                false,
+                if (isMalayalam) "തീയതി ശരിയല്ല, ഒന്നുകൂടി പറയാമോ?" else "Invalid date, please say it again.",
+                expectsFollowUp = true,
+                resetContext = false
+            )
         val time = runCatching { LocalTime.parse(timeStr) }.getOrNull()
-            ?: return ActionExecutionResult(false, "സമയം ശരിയല്ല, ഒന്നുകൂടി പറയാമോ?", expectsFollowUp = true, resetContext = false)
+            ?: return ActionExecutionResult(
+                false,
+                if (isMalayalam) "സമയം ശരിയല്ല, ഒന്നുകൂടി പറയാമോ?" else "Invalid time, please say it again.",
+                expectsFollowUp = true,
+                resetContext = false
+            )
 
         val repeat = AlarmRepeat.fromWire(action.repeat)
         val triggerMillis = date.atTime(time).toInstant(zone).toEpochMilliseconds()
         if (repeat == AlarmRepeat.NONE && triggerMillis <= System.currentTimeMillis()) {
             return ActionExecutionResult(
                 success = false,
-                spokenResponseMl = "ആ സമയം കഴിഞ്ഞുപോയി. മറ്റൊരു സമയം പറയാമോ?",
+                spokenResponse = if (isMalayalam) "ആ സമയം കഴിഞ്ഞുപോയി. മറ്റൊരു സമയം പറയാമോ?" else "That time has already passed. Please give a future time.",
                 expectsFollowUp = true,
                 resetContext = false
             )
         }
 
-        val title = action.title?.takeIf { it.isNotBlank() } ?: "അലാറം"
+        val title = action.title?.takeIf { it.isNotBlank() } ?: if (isMalayalam) "അലാറം" else "Alarm"
         val alarm = Alarm(
             title = title,
             date = date,
@@ -134,7 +338,11 @@ class KuttappiActionExecutor @Inject constructor(
         )
 
         val id = runCatching { alarmRepository.insertAlarm(alarm) }.getOrElse {
-            return ActionExecutionResult(false, "അലാറം സേവ് ചെയ്യാൻ കഴിഞ്ഞില്ല.", resetContext = true)
+            return ActionExecutionResult(
+                false,
+                if (isMalayalam) "അലാറം സേവ് ചെയ്യാൻ കഴിഞ്ഞില്ല." else "Could not save the alarm.",
+                resetContext = true
+            )
         }
 
         val scheduleResult = alarmController.scheduleAlarm(alarm.withId(id))
@@ -142,29 +350,33 @@ class KuttappiActionExecutor @Inject constructor(
             alarmRepository.deleteAlarm(id)
             return ActionExecutionResult(
                 success = false,
-                spokenResponseMl = "അലാറം സെറ്റ് ചെയ്യാൻ കഴിഞ്ഞില്ല. ദയവായി അലാറം പെർമിഷൻ പരിശോധിക്കുക.",
+                spokenResponse = if (isMalayalam) "അലാറം സെറ്റ് ചെയ്യാൻ കഴിഞ്ഞില്ല. അലാറം പെർമിഷൻ പരിശോധിക്കുക."
+                else "Could not schedule the alarm. Please check alarm permission.",
                 resetContext = true
             )
         }
 
-        val exactNote = if (!scheduleResult.exact) " കൃത്യ സമയത്തിനായി exact alarm permission ഓൺ ചെയ്യുക." else ""
         return ActionExecutionResult(
             success = true,
-            spokenResponseMl = (action.spoken_response ?: "ശരി, അലാറം സെറ്റ് ചെയ്തു!") + exactNote,
+            spokenResponse = if (isMalayalam) "ശരി, $title അലാറം സെറ്റ് ചെയ്തു!" else "Done! Your alarm for $title is saved.",
             expectsFollowUp = false,
             resetContext = true
         )
     }
 
-    private suspend fun editAlarm(action: KuttappiAction): ActionExecutionResult {
+    private suspend fun editAlarm(action: KuttappiAction, isMalayalam: Boolean): ActionExecutionResult {
         val id = action.id ?: return ActionExecutionResult(
             false,
-            "ഏത് അലാറമാണ് മാറ്റേണ്ടത്?",
+            if (isMalayalam) "ഏത് അലാറമാണ് മാറ്റേണ്ടത്?" else "Which alarm would you like to change?",
             expectsFollowUp = true,
             resetContext = false
         )
         val existing = alarmRepository.getAlarm(id)
-            ?: return ActionExecutionResult(false, "ആ അലാറം കണ്ടെത്താനായില്ല.", resetContext = true)
+            ?: return ActionExecutionResult(
+                false,
+                if (isMalayalam) "ആ അലാറം കണ്ടെത്താനായില്ല." else "I couldn't find that alarm.",
+                resetContext = true
+            )
 
         val newDate = action.date?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: existing.date
         val newTime = action.time?.let { runCatching { LocalTime.parse(it) }.getOrNull() } ?: existing.time
@@ -180,52 +392,82 @@ class KuttappiActionExecutor @Inject constructor(
         alarmRepository.updateAlarm(updated)
         val res = alarmController.scheduleAlarm(updated)
         return if (res.scheduled) {
-            ActionExecutionResult(true, action.spoken_response ?: "ശരി, അലാറം മാറ്റി.", resetContext = true)
+            ActionExecutionResult(
+                true,
+                action.spoken_response ?: if (isMalayalam) "ശരി, അലാറം മാറ്റി." else "Done, alarm updated.",
+                resetContext = true
+            )
         } else {
-            ActionExecutionResult(false, "അലാറം മാറ്റാൻ കഴിഞ്ഞില്ല. സമയം പരിശോധിക്കുക.", resetContext = true)
+            ActionExecutionResult(
+                false,
+                if (isMalayalam) "അലാറം മാറ്റാൻ കഴിഞ്ഞില്ല." else "Could not update the alarm.",
+                resetContext = true
+            )
         }
     }
 
-    private suspend fun deleteAlarm(action: KuttappiAction): ActionExecutionResult {
+    private suspend fun deleteAlarm(action: KuttappiAction, isMalayalam: Boolean): ActionExecutionResult {
         val id = action.id ?: return ActionExecutionResult(
             false,
-            "ഏത് അലാറമാണ് ഡിലീറ്റ് ചെയ്യേണ്ടത്?",
+            if (isMalayalam) "ഏത് അലാറമാണ് ഡിലീറ്റ് ചെയ്യേണ്ടത്?" else "Which alarm should I delete?",
             expectsFollowUp = true,
             resetContext = false
         )
         alarmController.cancelAlarm(id)
         val deleted = alarmRepository.deleteAlarm(id)
         return if (deleted > 0) {
-            ActionExecutionResult(true, action.spoken_response ?: "ശരി, അലാറം ഡിലീറ്റ് ചെയ്തു.", resetContext = true)
+            ActionExecutionResult(
+                true,
+                action.spoken_response ?: if (isMalayalam) "ശരി, അലാറം ഡിലീറ്റ് ചെയ്തു." else "Done, alarm deleted.",
+                resetContext = true
+            )
         } else {
-            ActionExecutionResult(false, "ആ അലാറം കണ്ടെത്താനായില്ല.", resetContext = true)
+            ActionExecutionResult(
+                false,
+                if (isMalayalam) "ആ അലാറം കണ്ടെത്താനായില്ല." else "Alarm not found.",
+                resetContext = true
+            )
         }
     }
 
-    private suspend fun createEventOrReminder(action: KuttappiAction, isReminder: Boolean): ActionExecutionResult {
+    private suspend fun createEventOrReminder(
+        action: KuttappiAction,
+        isReminder: Boolean,
+        isMalayalam: Boolean
+    ): ActionExecutionResult {
         val dateStr = action.date ?: return ActionExecutionResult(
             false,
-            if (isReminder) "ഏത് ദിവസമാണ് ഓർമ്മിപ്പിക്കേണ്ടത്?" else "ഏത് ദിവസമാണ് പരിപാടി?",
+            if (isMalayalam) "ഏത് ദിവസമാണ്?" else "Which date is it?",
             expectsFollowUp = true,
             resetContext = false
         )
         val timeStr = action.time ?: return ActionExecutionResult(
             false,
-            "എത്ര മണിക്കാണ്?",
+            if (isMalayalam) "എത്ര മണിക്കാണ്?" else "What time is it?",
             expectsFollowUp = true,
             resetContext = false
         )
 
         val date = runCatching { LocalDate.parse(dateStr) }.getOrNull()
-            ?: return ActionExecutionResult(false, "തീയതി ശരിയല്ല, വീണ്ടും പറയൂ.", expectsFollowUp = true, resetContext = false)
+            ?: return ActionExecutionResult(
+                false,
+                if (isMalayalam) "തീയതി ശരിയല്ല, വീണ്ടും പറയൂ." else "Invalid date, please say it again.",
+                expectsFollowUp = true,
+                resetContext = false
+            )
         val time = runCatching { LocalTime.parse(timeStr) }.getOrNull()
-            ?: return ActionExecutionResult(false, "സമയം ശരിയല്ല, വീണ്ടും പറയൂ.", expectsFollowUp = true, resetContext = false)
+            ?: return ActionExecutionResult(
+                false,
+                if (isMalayalam) "സമയം ശരിയല്ല, വീണ്ടും പറയൂ." else "Invalid time, please say it again.",
+                expectsFollowUp = true,
+                resetContext = false
+            )
 
         val startInstant = date.atTime(time).toInstant(zone)
         if (startInstant <= Clock.System.now()) {
             return ActionExecutionResult(
                 false,
-                "ആ സമയം കഴിഞ്ഞുപോയി. മറ്റൊരു സമയം പറയാമോ?",
+                if (isMalayalam) "ആ സമയം കഴിഞ്ഞുപോയി. മറ്റൊരു സമയം പറയാമോ?" else "That time has already passed. Please give a future time.",
                 expectsFollowUp = true,
                 resetContext = false
             )
@@ -234,7 +476,10 @@ class KuttappiActionExecutor @Inject constructor(
         val endInstant = action.end_time?.let {
             runCatching { date.atTime(LocalTime.parse(it)).toInstant(zone) }.getOrNull()
         }
-        val title = action.title?.takeIf { it.isNotBlank() } ?: if (isReminder) "ഓർമ്മപ്പെടുത്തൽ" else "പരിപാടി"
+        val title = action.title?.takeIf { it.isNotBlank() }
+            ?: if (isMalayalam) (if (isReminder) "ഓർമ്മപ്പെടുത്തൽ" else "പരിപാടി")
+            else (if (isReminder) "Reminder" else "Event")
+
         val repeatRule = when (action.repeat?.lowercase()) {
             "daily" -> RepeatRule.Daily()
             "weekly" -> RepeatRule.Weekly(daysOfWeek = setOf(date.dayOfWeek.value))
@@ -264,17 +509,45 @@ class KuttappiActionExecutor @Inject constructor(
 
         return try {
             createEventUseCase.execute(event, listOf(reminder))
-            val fallback = if (isReminder) "ശരി, ഓർമ്മപ്പെടുത്തൽ സെറ്റ് ചെയ്തു!" else "ശരി, പരിപാടി സേവ് ചെയ്തു!"
-            ActionExecutionResult(true, action.spoken_response ?: fallback, resetContext = true)
+            // If user also requested an alarm for the event, schedule an Alarm entry too
+            if (action.alarm_enabled == true) {
+                val alarm = Alarm(
+                    title = title,
+                    date = date,
+                    time = time,
+                    triggerAtMillis = startInstant.toEpochMilliseconds(),
+                    repeat = AlarmRepeat.fromWire(action.repeat),
+                    isEnabled = true
+                )
+                val alarmId = runCatching { alarmRepository.insertAlarm(alarm) }.getOrNull()
+                if (alarmId != null) {
+                    alarmController.scheduleAlarm(alarm.withId(alarmId))
+                }
+            }
+            val msg = if (isMalayalam) "ശരി, $title സേവ് ചെയ്തു!" else "Done! $title has been added to your events."
+            ActionExecutionResult(true, msg, resetContext = true)
         } catch (e: Exception) {
-            ActionExecutionResult(false, "സേവ് ചെയ്യാൻ കഴിഞ്ഞില്ല.", resetContext = true)
+            ActionExecutionResult(
+                false,
+                if (isMalayalam) "സേവ് ചെയ്യാൻ കഴിഞ്ഞില്ല." else "Could not save the event.",
+                resetContext = true
+            )
         }
     }
 
-    private suspend fun editEvent(action: KuttappiAction): ActionExecutionResult {
-        val id = action.id ?: return ActionExecutionResult(false, "ഏത് പരിപാടിയാണ് മാറ്റേണ്ടത്?", expectsFollowUp = true, resetContext = false)
+    private suspend fun editEvent(action: KuttappiAction, isMalayalam: Boolean): ActionExecutionResult {
+        val id = action.id ?: return ActionExecutionResult(
+            false,
+            if (isMalayalam) "ഏത് പരിപാടിയാണ് മാറ്റേണ്ടത്?" else "Which event would you like to change?",
+            expectsFollowUp = true,
+            resetContext = false
+        )
         val existing = eventRepository.getEvent(id)
-            ?: return ActionExecutionResult(false, "ആ പരിപാടി കണ്ടെത്താനായില്ല.", resetContext = true)
+            ?: return ActionExecutionResult(
+                false,
+                if (isMalayalam) "ആ പരിപാടി കണ്ടെത്താനായില്ല." else "Event not found.",
+                resetContext = true
+            )
         val existingDt = existing.startDateTime.toLocalDateTime(zone)
         val newDate = action.date?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: existingDt.date
         val newTime = action.time?.let { runCatching { LocalTime.parse(it) }.getOrNull() } ?: existingDt.time
@@ -287,54 +560,78 @@ class KuttappiActionExecutor @Inject constructor(
         )
         val reminder = Reminder(eventId = id, triggerAt = newStart, type = ReminderType.AtEventTime, isEnabled = true)
         updateEventUseCase.execute(updated, listOf(reminder))
-        return ActionExecutionResult(true, action.spoken_response ?: "ശരി, മാറ്റി.", resetContext = true)
+        return ActionExecutionResult(
+            true,
+            action.spoken_response ?: if (isMalayalam) "ശരി, മാറ്റി." else "Done, event updated.",
+            resetContext = true
+        )
     }
 
-    private suspend fun deleteEvent(action: KuttappiAction): ActionExecutionResult {
-        val id = action.id ?: return ActionExecutionResult(false, "ഏത് പരിപാടിയാണ് ഡിലീറ്റ് ചെയ്യേണ്ടത്?", expectsFollowUp = true, resetContext = false)
+    private suspend fun deleteEvent(action: KuttappiAction, isMalayalam: Boolean): ActionExecutionResult {
+        val id = action.id ?: return ActionExecutionResult(
+            false,
+            if (isMalayalam) "ഏത് പരിപാടിയാണ് ഡിലീറ്റ് ചെയ്യേണ്ടത്?" else "Which event should I delete?",
+            expectsFollowUp = true,
+            resetContext = false
+        )
         val deleted = deleteEventUseCase.execute(id)
         return if (deleted > 0) {
-            ActionExecutionResult(true, action.spoken_response ?: "ശരി, ഡിലീറ്റ് ചെയ്തു.", resetContext = true)
+            ActionExecutionResult(
+                true,
+                action.spoken_response ?: if (isMalayalam) "ശരി, ഡിലീറ്റ് ചെയ്തു." else "Done, event deleted.",
+                resetContext = true
+            )
         } else {
-            ActionExecutionResult(false, "ആ പരിപാടി കണ്ടെത്താനായില്ല.", resetContext = true)
+            ActionExecutionResult(
+                false,
+                if (isMalayalam) "ആ പരിപാടി കണ്ടെത്താനായില്ല." else "Event not found.",
+                resetContext = true
+            )
         }
     }
 
-    private suspend fun getCalendarEvents(action: KuttappiAction): ActionExecutionResult {
+    private suspend fun getCalendarEvents(action: KuttappiAction, isMalayalam: Boolean): ActionExecutionResult {
         val targetDate = action.date?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
             ?: Clock.System.now().toLocalDateTime(zone).date
         val alarms = alarmRepository.getAlarmsByDateRange(targetDate.toString(), targetDate.toString())
         val events = eventRepository.getAllEvents().filter { it.startDateTime.toLocalDateTime(zone).date == targetDate }
 
         val parts = mutableListOf<String>()
-        alarms.forEach { parts.add("${it.title} അലാറം ${it.time}") }
+        alarms.forEach { parts.add("${it.title} ${it.time}") }
         events.forEach {
             val t = it.startDateTime.toLocalDateTime(zone).time
             parts.add("${it.title} ${"%02d:%02d".format(t.hour, t.minute)}")
         }
-        val msg = if (parts.isEmpty()) "ആ ദിവസം പരിപാടികൾ ഒന്നും ഇല്ല."
-        else parts.joinToString(", ")
+        val msg = if (parts.isEmpty()) {
+            if (isMalayalam) "ആ ദിവസം പരിപാടികൾ ഒന്നും ഇല്ല." else "No events scheduled for that day."
+        } else {
+            parts.joinToString(", ")
+        }
         return ActionExecutionResult(true, msg, resetContext = true)
     }
 
-    private suspend fun getUpcomingEvents(): ActionExecutionResult {
+    private suspend fun getUpcomingEvents(isMalayalam: Boolean): ActionExecutionResult {
         val now = Clock.System.now()
         val events = eventRepository.getUpcomingEvents(3)
         val alarms = alarmRepository.getEnabledAlarms().filter { it.triggerAtMillis > now.toEpochMilliseconds() }.take(3)
         val parts = mutableListOf<String>()
-        alarms.forEach { parts.add("${it.title} അലാറം") }
+        alarms.forEach { parts.add("${it.title} alarm") }
         events.forEach { parts.add(it.title) }
-        val msg = if (parts.isEmpty()) "വരാനിരിക്കുന്ന പരിപാടികൾ ഒന്നും ഇല്ല."
-        else parts.joinToString(", ")
+        val msg = if (parts.isEmpty()) {
+            if (isMalayalam) "വരാനിരിക്കുന്ന പരിപാടികൾ ഒന്നും ഇല്ല." else "No upcoming events."
+        } else {
+            parts.joinToString(", ")
+        }
         return ActionExecutionResult(true, msg, resetContext = true)
     }
 
-    private fun getCurrentDateTime(): ActionExecutionResult {
+    private fun getCurrentDateTime(isMalayalam: Boolean): ActionExecutionResult {
         val now = Clock.System.now().toLocalDateTime(zone)
-        return ActionExecutionResult(
-            true,
-            "ഇപ്പോൾ സമയം ${"%02d:%02d".format(now.hour, now.minute)}, തീയതി ${now.date}.",
-            resetContext = true
-        )
+        val msg = if (isMalayalam) {
+            "ഇപ്പോൾ സമയം ${"%02d:%02d".format(now.hour, now.minute)}, തീയതി ${now.date}."
+        } else {
+            "It is ${"%02d:%02d".format(now.hour, now.minute)} on ${now.date}."
+        }
+        return ActionExecutionResult(true, msg, resetContext = true)
     }
 }

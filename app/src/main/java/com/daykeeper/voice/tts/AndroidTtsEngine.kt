@@ -115,6 +115,23 @@ class AndroidTtsEngine @Inject constructor(
         }
     }
 
+    override fun setPreferredLanguage(isMalayalam: Boolean) {
+        val engine = tts ?: return
+        if (!ready) return
+        runCatching {
+            if (isMalayalam && malayalamSupported) {
+                val mlLocale = Locale("ml", "IN")
+                engine.language = if (engine.isLanguageAvailable(mlLocale) >= TextToSpeech.LANG_AVAILABLE) {
+                    mlLocale
+                } else {
+                    Locale("ml")
+                }
+            } else {
+                engine.language = Locale("en", "IN")
+            }
+        }
+    }
+
     override fun stop() {
         runCatching { tts?.stop() }
     }

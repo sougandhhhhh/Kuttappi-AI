@@ -9,12 +9,14 @@ import com.daykeeper.voice.ai.AiResult
 import com.daykeeper.voice.ai.ConversationTurn
 import com.daykeeper.voice.ai.GroqClient
 import com.daykeeper.voice.ai.KuttappiActionExecutor
+import com.daykeeper.voice.ai.PendingEventDraft
 import com.daykeeper.voice.audio.AudioRecorder
 import com.daykeeper.voice.audio.RecordingResult
 import com.daykeeper.voice.tts.VoiceOutputEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -60,7 +62,14 @@ class VoiceViewModel @Inject constructor(
     val uiState: StateFlow<VoiceUiState> = _uiState
 
     private val conversationHistory = mutableListOf<ConversationTurn>()
+    private var pendingDraft: PendingEventDraft? = null
     private var activeJob: Job? = null
+
+    private val confirmKeywords = listOf(
+        "yes", "yeah", "yep", "sure", "ok", "okay", "confirm", "save", "go ahead",
+        "do it", "correct", "right", "please save", "add it",
+        "അതെ", "ശരി", "സേവ്", "ആകാം", "ചെയ്യൂ", "സമ്മതം", "athe", "shari", "okke"
+    )
 
     init {
         refreshEnvironmentStatus()
@@ -125,6 +134,7 @@ class VoiceViewModel @Inject constructor(
         audioRecorder.stop()
         voiceOutput.stop()
         conversationHistory.clear()
+        pendingDraft = null
         _uiState.update {
             it.copy(
                 assistantState = AssistantState.IDLE,
@@ -141,7 +151,10 @@ class VoiceViewModel @Inject constructor(
                 it.copy(
                     assistantState = AssistantState.LISTENING,
                     amplitude = 0f,
-                    statusHint = null,
+                    statusHint = pendingDraft?.let { draft ->
+                        val label = draft.title ?: if (_uiState.value.language == "ml") "പുതിയ പരിപാടി" else "New event"
+                        if (_uiState.value.language == "ml") "കേൾക്കുന്നു ($label)" else "Listening ($label)"
+                    },
                     isMalayalamTtsAvailable = voiceOutput.isMalayalamAvailable
                 )
             }
@@ -150,8 +163,13 @@ class VoiceViewModel @Inject constructor(
                 _uiState.update { it.copy(amplitude = amp) }
             })) {
                 is RecordingResult.NoSpeech -> {
+                    val isMl = _uiState.value.language == "ml"
                     _uiState.update {
-                        it.copy(assistantState = AssistantState.IDLE, amplitude = 0f, statusHint = null)
+                        it.copy(
+                            assistantState = AssistantState.IDLE,
+                            amplitude = 0f,
+                            statusHint = if (isMl) "ശബ്ദം കേട്ടില്ല, മൈക്ക് അമർത്തി വീണ്ടും പറയൂ." else "No speech heard. Tap mic and try again."
+                        )
                     }
                 }
                 is RecordingResult.Error -> {
@@ -165,13 +183,22 @@ class VoiceViewModel @Inject constructor(
     }
 
     private suspend fun processAudioFile(wavFile: java.io.File) {
-        _uiState.update { it.copy(assistantState = AssistantState.PROCESSING, amplitude = 0f) }
+        val isMl = _uiState.value.language == "ml"
+        _uiState.update { it.copy(assistantState = AssistantState.PROCESSING, amplitude = 0f, statusHint = null) }
         try {
-            val transcriptResult = groqClient.transcribeAudio(wavFile)
+            val transcriptResult = groqClient.transcribeAudio(wavFile, isMalayalam = isMl)
             val transcript = when (transcriptResult) {
                 is AiResult.Failure -> {
-                    speakResponse(transcriptResult.userMessageMl, expectsFollowUp = false, resetContext = false)
-                    if (transcriptResult.isConfigError) showError(transcriptResult.userMessageMl)
+                    if (transcriptResult.isConfigError) {
+                        showError(transcriptResult.userMessage)
+                    } else {
+                        speakResponse(
+                            text = transcriptResult.userMessage,
+                            expectsFollowUp = false,
+                            resetContext = false,
+                            displayHint = transcriptResult.userMessage
+                        )
+                    }
                     return
                 }
                 is AiResult.Success -> transcriptResult.data
@@ -179,31 +206,46 @@ class VoiceViewModel @Inject constructor(
 
             val now = Clock.System.now().toLocalDateTime(zone)
             val scheduleSummary = runCatching { actionExecutor.buildScheduleSummary() }.getOrNull()
+            val draftSummary = pendingDraft?.toPromptSummary()
+            val lower = transcript.lowercase()
+            val userConfirmedHint = confirmKeywords.any { lower.contains(it) }
 
             val llmResult = groqClient.understandCommand(
                 userText = transcript,
                 history = conversationHistory.toList(),
                 currentDateTimeIso = now.toString(),
                 currentDayOfWeek = now.dayOfWeek.name,
+                isMalayalam = isMl,
+                pendingDraftSummary = draftSummary,
                 scheduleSummary = scheduleSummary
             )
 
             when (llmResult) {
                 is AiResult.Failure -> {
-                    speakResponse(llmResult.userMessageMl, expectsFollowUp = false, resetContext = false)
+                    speakResponse(
+                        text = llmResult.userMessage,
+                        expectsFollowUp = false,
+                        resetContext = false,
+                        displayHint = llmResult.userMessage
+                    )
                 }
                 is AiResult.Success -> {
                     conversationHistory.add(ConversationTurn("user", transcript))
-                    val exec = actionExecutor.execute(llmResult.data)
-                    conversationHistory.add(ConversationTurn("assistant", exec.spokenResponseMl))
-                    if (exec.success && !exec.expectsFollowUp) {
-                        _uiState.update { it.copy(assistantState = AssistantState.SUCCESS) }
-                    }
+                    val (exec, nextDraft) = actionExecutor.executeWithDraft(
+                        action = llmResult.data,
+                        currentDraft = pendingDraft,
+                        isMalayalam = isMl,
+                        userConfirmedHint = userConfirmedHint
+                    )
+                    pendingDraft = nextDraft
+                    conversationHistory.add(ConversationTurn("assistant", exec.spokenResponse))
+                    val isDoneSuccess = exec.success && !exec.expectsFollowUp && nextDraft == null
                     speakResponse(
-                        text = exec.spokenResponseMl,
+                        text = exec.spokenResponse,
                         expectsFollowUp = exec.expectsFollowUp,
                         resetContext = exec.resetContext,
-                        showSuccessAfter = exec.success && !exec.expectsFollowUp
+                        showSuccessAfter = isDoneSuccess,
+                        displayHint = exec.spokenResponse
                     )
                 }
             }
@@ -217,17 +259,19 @@ class VoiceViewModel @Inject constructor(
         text: String,
         expectsFollowUp: Boolean,
         resetContext: Boolean,
-        showSuccessAfter: Boolean = false
+        showSuccessAfter: Boolean = false,
+        displayHint: String? = null
     ) {
         _uiState.update {
             it.copy(
                 assistantState = if (showSuccessAfter) AssistantState.SUCCESS else AssistantState.SPEAKING,
                 amplitude = 0f,
-                statusHint = null,
+                statusHint = displayHint,
                 isMalayalamTtsAvailable = voiceOutput.isMalayalamAvailable
             )
         }
 
+        voiceOutput.setPreferredLanguage(_uiState.value.language == "ml")
         voiceOutput.speak(
             text = text,
             onStart = {
@@ -236,7 +280,10 @@ class VoiceViewModel @Inject constructor(
                 }
             },
             onDone = {
-                if (resetContext) conversationHistory.clear()
+                if (resetContext) {
+                    conversationHistory.clear()
+                    pendingDraft = null
+                }
                 when {
                     expectsFollowUp -> {
                         _uiState.update { it.copy(assistantState = AssistantState.WAITING_FOR_RESPONSE) }
@@ -245,9 +292,9 @@ class VoiceViewModel @Inject constructor(
                     showSuccessAfter -> {
                         viewModelScope.launch {
                             _uiState.update { it.copy(assistantState = AssistantState.SUCCESS) }
-                            kotlinx.coroutines.delay(2200)
+                            delay(2200)
                             if (_uiState.value.assistantState == AssistantState.SUCCESS) {
-                                _uiState.update { it.copy(assistantState = AssistantState.IDLE) }
+                                _uiState.update { it.copy(assistantState = AssistantState.IDLE, statusHint = null) }
                             }
                         }
                     }
@@ -257,12 +304,26 @@ class VoiceViewModel @Inject constructor(
                 }
             },
             onError = {
-                if (resetContext) conversationHistory.clear()
-                _uiState.update {
-                    it.copy(
-                        assistantState = AssistantState.ERROR,
-                        statusHint = voiceOutput.statusMessage ?: "Voice output unavailable"
-                    )
+                // Keep the conversation going even if TTS fails on a device
+                if (resetContext) {
+                    conversationHistory.clear()
+                    pendingDraft = null
+                }
+                if (expectsFollowUp) {
+                    _uiState.update {
+                        it.copy(
+                            assistantState = AssistantState.WAITING_FOR_RESPONSE,
+                            statusHint = displayHint ?: voiceOutput.statusMessage
+                        )
+                    }
+                    startListeningTurn()
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            assistantState = if (showSuccessAfter) AssistantState.SUCCESS else AssistantState.IDLE,
+                            statusHint = displayHint ?: voiceOutput.statusMessage ?: "Voice output unavailable"
+                        )
+                    }
                 }
             }
         )

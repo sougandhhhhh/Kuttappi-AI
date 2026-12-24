@@ -6,7 +6,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -37,7 +36,9 @@ data class KuttappiAction(
     val time: String? = null,
     val end_time: String? = null,
     val repeat: String? = "none",
+    val alarm_enabled: Boolean? = null,
     val reminder_minutes_before: Int? = 0,
+    val confirmed: Boolean = false,
     val needs_clarification: Boolean = false,
     val clarification_question: String? = null,
     val spoken_response: String? = null
@@ -50,7 +51,7 @@ data class ConversationTurn(
 
 sealed class AiResult<out T> {
     data class Success<T>(val data: T) : AiResult<T>()
-    data class Failure(val userMessageMl: String, val isConfigError: Boolean = false) : AiResult<Nothing>()
+    data class Failure(val userMessage: String, val isConfigError: Boolean = false) : AiResult<Nothing>()
 }
 
 @Singleton
@@ -68,6 +69,10 @@ class GroqClient @Inject constructor() {
         coerceInputValues = true
     }
 
+    // Verified live models on Groq API (primary + fallback)
+    private val primaryChatModel = "openai/gpt-oss-120b"
+    private val fallbackChatModel = "qwen/qwen3.8-27b"
+
     fun hasApiKey(): Boolean {
         val key = BuildConfig.GROQ_API_KEY
         return key.isNotBlank() && !key.contains("YOUR_GROQ_API_KEY")
@@ -77,24 +82,31 @@ class GroqClient @Inject constructor() {
      * Transcribes a WAV utterance with Groq Whisper.
      * Uses whisper-large-v3-turbo first; falls back to whisper-large-v3 only if primary fails.
      */
-    suspend fun transcribeAudio(wavFile: File): AiResult<String> = withContext(Dispatchers.IO) {
+    suspend fun transcribeAudio(
+        wavFile: File,
+        isMalayalam: Boolean = false
+    ): AiResult<String> = withContext(Dispatchers.IO) {
         if (!hasApiKey()) {
             return@withContext AiResult.Failure(
-                "AI കീ സെറ്റ് ചെയ്തിട്ടില്ല.",
+                if (isMalayalam) "AI കീ സെറ്റ് ചെയ്തിട്ടില്ല." else "AI key not configured.",
                 isConfigError = true
             )
         }
 
-        val primary = callWhisper(wavFile, "whisper-large-v3-turbo")
+        val primary = callWhisper(wavFile, "whisper-large-v3-turbo", isMalayalam)
         if (primary is AiResult.Success) return@withContext primary
 
         // Fallback only when primary fails
-        return@withContext callWhisper(wavFile, "whisper-large-v3")
+        return@withContext callWhisper(wavFile, "whisper-large-v3", isMalayalam)
     }
 
-    private fun callWhisper(wavFile: File, model: String): AiResult<String> {
+    private fun callWhisper(
+        wavFile: File,
+        model: String,
+        isMalayalam: Boolean
+    ): AiResult<String> {
         val apiKey = BuildConfig.GROQ_API_KEY
-        val body = MultipartBody.Builder()
+        val formBuilder = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
             .addFormDataPart(
                 "file",
@@ -102,71 +114,118 @@ class GroqClient @Inject constructor() {
                 wavFile.asRequestBody("audio/wav".toMediaType())
             )
             .addFormDataPart("model", model)
-            .addFormDataPart("language", "ml")
             .addFormDataPart(
                 "prompt",
-                "Malayalam, Manglish, English voice command about alarm, reminder, meeting, event, time, date."
+                "Malayalam, Manglish, English voice command about events, alarms, reminders, meetings, locations, dates, times, yes, confirm, cancel."
             )
             .addFormDataPart("response_format", "json")
-            .build()
+
+        // Pin Malayalam only when in Malayalam mode; auto-detect in English mode so mixed speech works
+        if (isMalayalam) {
+            formBuilder.addFormDataPart("language", "ml")
+        }
 
         val request = Request.Builder()
             .url("https://api.groq.com/openai/v1/audio/transcriptions")
             .header("Authorization", "Bearer $apiKey")
-            .post(body)
+            .post(formBuilder.build())
             .build()
 
         return try {
             client.newCall(request).execute().use { response ->
                 when {
-                    response.code == 401 -> AiResult.Failure("AI കീ ശരിയല്ല.", isConfigError = true)
-                    response.code == 429 -> AiResult.Failure("ദയവായി അൽപ്പം കഴിഞ്ഞ് ശ്രമിക്കുക.")
-                    !response.isSuccessful -> AiResult.Failure("ശബ്ദം മനസ്സിലാക്കാൻ കഴിഞ്ഞില്ല.")
+                    response.code == 401 -> AiResult.Failure(
+                        if (isMalayalam) "AI കീ ശരിയല്ല." else "Invalid AI key.",
+                        isConfigError = true
+                    )
+                    response.code == 429 -> AiResult.Failure(
+                        if (isMalayalam) "ദയവായി അൽപ്പം കഴിഞ്ഞ് ശ്രമിക്കുക." else "AI is busy, please wait a moment."
+                    )
+                    !response.isSuccessful -> AiResult.Failure(
+                        if (isMalayalam) "ശബ്ദം മനസ്സിലാക്കാൻ കഴിഞ്ഞില്ല (${response.code})."
+                        else "Could not transcribe audio (${response.code})."
+                    )
                     else -> {
                         val raw = response.body?.string().orEmpty()
-                        val text = json.parseToJsonElement(raw).jsonObject["text"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-                        if (text.isBlank()) AiResult.Failure("ശബ്ദം കേട്ടില്ല, വീണ്ടും പറയൂ.")
-                        else AiResult.Success(text)
+                        val text = json.parseToJsonElement(raw)
+                            .jsonObject["text"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                        if (text.isBlank()) {
+                            AiResult.Failure(
+                                if (isMalayalam) "ശബ്ദം കേട്ടില്ല, വീണ്ടും പറയൂ."
+                                else "Didn't catch that. Please speak again."
+                            )
+                        } else {
+                            AiResult.Success(text)
+                        }
                     }
                 }
             }
         } catch (e: IOException) {
-            AiResult.Failure("ഇന്റർനെറ്റ് കണക്ഷൻ പരിശോധിക്കുക.")
+            AiResult.Failure(
+                if (isMalayalam) "ഇന്റർനെറ്റ് കണക്ഷൻ പരിശോധിക്കുക."
+                else "Check your internet connection."
+            )
         } catch (e: Exception) {
-            AiResult.Failure("ശബ്ദം മനസ്സിലാക്കാൻ കഴിഞ്ഞില്ല.")
+            AiResult.Failure(
+                if (isMalayalam) "ശബ്ദം മനസ്സിലാക്കാൻ കഴിഞ്ഞില്ല."
+                else "Speech recognition failed."
+            )
         }
     }
 
     /**
-     * Understands a Malayalam / Manglish / mixed command with conversation context
-     * and returns a strict validated KuttappiAction JSON proposal.
+     * Understands a Malayalam / Manglish / English command with multi-turn conversation context
+     * and returns a strict KuttappiAction JSON proposal.
      */
     suspend fun understandCommand(
         userText: String,
         history: List<ConversationTurn>,
         currentDateTimeIso: String,
         currentDayOfWeek: String,
+        isMalayalam: Boolean,
+        pendingDraftSummary: String? = null,
         scheduleSummary: String? = null
     ): AiResult<KuttappiAction> = withContext(Dispatchers.IO) {
         if (!hasApiKey()) {
-            return@withContext AiResult.Failure("AI കീ സെറ്റ് ചെയ്തിട്ടില്ല.", isConfigError = true)
+            return@withContext AiResult.Failure(
+                if (isMalayalam) "AI കീ സെറ്റ് ചെയ്തിട്ടില്ല." else "AI key not configured.",
+                isConfigError = true
+            )
         }
 
+        val replyLang = if (isMalayalam) "Malayalam" else "English"
         val systemPrompt = """
-            You are Kuttappi (കുട്ടാപ്പി), a warm, friendly Malayalam voice assistant for a busy father.
+            You are Kuttappi, a warm, helpful personal scheduling assistant for a busy father.
             Current local date/time (Asia/Kolkata): $currentDateTimeIso ($currentDayOfWeek).
-            ${if (!scheduleSummary.isNullOrBlank()) "Relevant schedule items:\n$scheduleSummary\n" else ""}
-            Understand Malayalam, Manglish, and mixed Malayalam-English naturally.
-            Maintain context across turns. If the user previously asked to create an alarm and now only says "ആറ് മണിക്ക്", keep the create_alarm intent and resolve AM/PM carefully.
-            Rules:
-            - Calculate dates dynamically from the current Asia/Kolkata date.
-            - "രാവിലെ ആറുമണി" = 06:00, "വൈകിട്ട് ആറുമണി" = 18:00, "ഉച്ചയ്ക്ക് 2" = 14:00, "രാത്രി 9" = 21:00.
-            - If the user says only "ആറ് മണി" and AM/PM is genuinely ambiguous, set needs_clarification=true and ask a SHORT natural Malayalam question.
-            - Never invent missing time/date; ask a short Malayalam clarification question instead.
-            - Keep spoken_response and clarification_question short, warm, and natural in Malayalam (NO JSON, NO technical words).
-            - Respond ONLY with a valid JSON object matching this exact schema:
+            Reply language: $replyLang. Always write spoken_response and clarification_question in short, natural $replyLang.
+            Understand Malayalam, Manglish, and English seamlessly.
+
+            ${if (!pendingDraftSummary.isNullOrBlank()) "CURRENT PENDING DRAFT (already collected from previous turns):\n$pendingDraftSummary\n" else ""}
+            ${if (!scheduleSummary.isNullOrBlank()) "Existing schedule items:\n$scheduleSummary\n" else ""}
+
+            STRICT SLOT-FILLING & CONFIRMATION WORKFLOW:
+            1. For creating an event, alarm, or reminder:
+               - Collect ALL details into the JSON fields: title, date (YYYY-MM-DD), time (HH:mm 24-hour), location (optional), alarm_enabled (optional boolean), repeat.
+               - Carry forward any values already in CURRENT PENDING DRAFT unless the user changes them.
+               - If ANY required detail (title, date, or time) is missing OR AM/PM is genuinely ambiguous:
+                 * Set needs_clarification = true, confirmed = false.
+                 * Ask a SHORT natural question in $replyLang asking ONLY for the missing detail(s).
+               - Once title, date, AND time are ALL known, check if the user explicitly confirmed the repeated summary:
+                 * If the user has NOT yet confirmed (this is the first time all details are complete, OR the user just modified a detail):
+                   Set needs_clarification = false, confirmed = false.
+                   The app will automatically repeat the summary and ask for confirmation, OR you may write a short repeat summary in spoken_response asking to confirm.
+                 * If CURRENT PENDING DRAFT already has all required details AND the user's latest message is a confirmation (e.g., "yes", "ok", "confirm", "save", "go ahead", "sure", "അതെ", "ശരി", "സേവ് ചെയ്യൂ"):
+                   Set confirmed = true, needs_clarification = false, and return the full draft details so the app saves it!
+                 * If the user says "no", "cancel", "stop", "വേണ്ട", "റദ്ദാക്കൂ":
+                   Set action = "cancel", confirmed = false, needs_clarification = false.
+            2. Relative dates & times:
+               - Calculate dates dynamically from $currentDateTimeIso.
+               - "രാവിലെ 6" / "6 am" = "06:00", "വൈകിട്ട് 6" / "6 pm" = "18:00", "ഉച്ചയ്ക്ക് 2" = "14:00", "രാത്രി 9" = "21:00".
+            3. Never invent missing date or time. Never output JSON or technical jargon inside spoken_response.
+
+            Respond ONLY with a single valid JSON object matching this schema:
             {
-              "action": "create_alarm|create_reminder|create_event|edit_alarm|edit_reminder|edit_event|delete_alarm|delete_reminder|delete_event|get_calendar_events|get_upcoming_events|get_current_date_time|cancel|clarify",
+              "action": "create_event|create_alarm|create_reminder|edit_alarm|edit_reminder|edit_event|delete_alarm|delete_reminder|delete_event|get_calendar_events|get_upcoming_events|get_current_date_time|cancel|clarify",
               "id": null,
               "title": "short label or null",
               "description": "optional details or null",
@@ -175,10 +234,12 @@ class GroqClient @Inject constructor() {
               "time": "HH:mm or null",
               "end_time": "HH:mm or null",
               "repeat": "none|daily|weekdays|weekends|weekly|monthly|yearly",
+              "alarm_enabled": null,
               "reminder_minutes_before": 0,
+              "confirmed": false,
               "needs_clarification": false,
-              "clarification_question": "short Malayalam question or null",
-              "spoken_response": "short natural Malayalam response or null"
+              "clarification_question": "short $replyLang question or null",
+              "spoken_response": "short natural $replyLang response or null"
             }
         """.trimIndent()
 
@@ -187,7 +248,7 @@ class GroqClient @Inject constructor() {
                 put("role", JsonPrimitive("system"))
                 put("content", JsonPrimitive(systemPrompt))
             })
-            history.takeLast(8).forEach { turn ->
+            history.takeLast(10).forEach { turn ->
                 add(buildJsonObject {
                     put("role", JsonPrimitive(turn.role))
                     put("content", JsonPrimitive(turn.content))
@@ -199,8 +260,20 @@ class GroqClient @Inject constructor() {
             })
         }
 
+        val primary = callChat(primaryChatModel, messages, isMalayalam)
+        if (primary is AiResult.Success) return@withContext primary
+
+        // Retry with fast verified fallback model
+        return@withContext callChat(fallbackChatModel, messages, isMalayalam)
+    }
+
+    private fun callChat(
+        model: String,
+        messages: JsonArray,
+        isMalayalam: Boolean
+    ): AiResult<KuttappiAction> {
         val payload = buildJsonObject {
-            put("model", JsonPrimitive("llama-3.3-70b-versatile"))
+            put("model", JsonPrimitive(model))
             put("temperature", JsonPrimitive(0.2))
             put("response_format", buildJsonObject { put("type", JsonPrimitive("json_object")) })
             put("messages", messages)
@@ -213,12 +286,20 @@ class GroqClient @Inject constructor() {
             .post(payload.toString().toRequestBody("application/json".toMediaType()))
             .build()
 
-        return@withContext try {
+        return try {
             client.newCall(request).execute().use { response ->
                 when {
-                    response.code == 401 -> AiResult.Failure("AI കീ ശരിയല്ല.", isConfigError = true)
-                    response.code == 429 -> AiResult.Failure("ദയവായി അൽപ്പം കഴിഞ്ഞ് ശ്രമിക്കുക.")
-                    !response.isSuccessful -> AiResult.Failure("ക്ഷമിക്കണം, വീണ്ടും ശ്രമിക്കാമോ?")
+                    response.code == 401 -> AiResult.Failure(
+                        if (isMalayalam) "AI കീ ശരിയല്ല." else "Invalid AI key.",
+                        isConfigError = true
+                    )
+                    response.code == 429 -> AiResult.Failure(
+                        if (isMalayalam) "ദയവായി അൽപ്പം കഴിഞ്ഞ് ശ്രമിക്കുക." else "AI is busy, please wait a moment."
+                    )
+                    !response.isSuccessful -> AiResult.Failure(
+                        if (isMalayalam) "ക്ഷമിക്കണം, വീണ്ടും ശ്രമിക്കാമോ? (${response.code})"
+                        else "AI request failed (${response.code}). Please try again."
+                    )
                     else -> {
                         val raw = response.body?.string().orEmpty()
                         val content = json.parseToJsonElement(raw)
@@ -226,17 +307,32 @@ class GroqClient @Inject constructor() {
                             ?.jsonObject?.get("message")
                             ?.jsonObject?.get("content")
                             ?.jsonPrimitive?.contentOrNull
-                            ?: return@use AiResult.Failure("മനസ്സിലായില്ല, വീണ്ടും പറയൂ.")
+                            ?.trim()
+                            ?: return@use AiResult.Failure(
+                                if (isMalayalam) "മനസ്സിലായില്ല, വീണ്ടും പറയൂ."
+                                else "Couldn't understand that. Please try again."
+                            )
 
-                        val action = json.decodeFromString<KuttappiAction>(content)
+                        val cleanJson = content
+                            .removePrefix("```json")
+                            .removePrefix("```")
+                            .removeSuffix("```")
+                            .trim()
+                        val action = json.decodeFromString<KuttappiAction>(cleanJson)
                         AiResult.Success(action)
                     }
                 }
             }
         } catch (e: IOException) {
-            AiResult.Failure("ഇന്റർനെറ്റ് കണക്ഷൻ പരിശോധിക്കുക.")
+            AiResult.Failure(
+                if (isMalayalam) "ഇന്റർനെറ്റ് കണക്ഷൻ പരിശോധിക്കുക."
+                else "Check your internet connection."
+            )
         } catch (e: Exception) {
-            AiResult.Failure("ക്ഷമിക്കണം, എനിക്ക് മനസ്സിലായില്ല. വീണ്ടും പറയൂ.")
+            AiResult.Failure(
+                if (isMalayalam) "ക്ഷമിക്കണം, എനിക്ക് മനസ്സിലായില്ല. വീണ്ടും പറയൂ."
+                else "Could not parse AI response. Please try again."
+            )
         }
     }
 }
