@@ -101,13 +101,17 @@ class UpcomingViewModel @Inject constructor(
     }
 
     private fun rebuildList() {
-        val today = Clock.System.now().toLocalDateTime(istZone).date
+        val nowInstant = Clock.System.now()
+        val nowMillis = nowInstant.toEpochMilliseconds()
+        val today = nowInstant.toLocalDateTime(istZone).date
         val maxDate = _uiState.value.selectedRange.days?.let { today.plus(it, DateTimeUnit.DAY) }
 
         val items = mutableListOf<CalendarItem>()
 
         allAlarms.forEach { alarm ->
-            val inRange = alarm.date >= today && (maxDate == null || alarm.date <= maxDate)
+            // Only strictly future alarms in Upcoming (past/attended stay in Calendar)
+            val isFuture = alarm.triggerAtMillis >= nowMillis
+            val inRange = isFuture && alarm.date >= today && (maxDate == null || alarm.date <= maxDate)
             if (inRange) {
                 items.add(
                     CalendarItem(
@@ -126,7 +130,9 @@ class UpcomingViewModel @Inject constructor(
 
         allEvents.forEach { event ->
             val dt = event.startDateTime.toLocalDateTime(istZone)
-            val inRange = dt.date >= today && (maxDate == null || dt.date <= maxDate)
+            // Only strictly future events in Upcoming (past/attended stay in Calendar)
+            val isFuture = event.startDateTime >= nowInstant
+            val inRange = isFuture && dt.date >= today && (maxDate == null || dt.date <= maxDate)
             if (inRange && event.status != EventStatus.Cancelled) {
                 items.add(
                     CalendarItem(

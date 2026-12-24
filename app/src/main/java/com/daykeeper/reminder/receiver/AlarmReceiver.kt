@@ -109,16 +109,28 @@ class AlarmReceiver : BroadcastReceiver() {
             .setContentText(title)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setOngoing(true)
             .setAutoCancel(true)
             .setContentIntent(pi)
             .setFullScreenIntent(pi, true)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Dismiss", pi)
 
-        if (!soundEnabled) builder.setSilent(true)
-        if (vibrateEnabled) builder.setVibrate(longArrayOf(0, 500, 300, 500, 300, 500))
+        if (!soundEnabled) {
+            builder.setSilent(true)
+        } else {
+            builder.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM))
+        }
+        if (vibrateEnabled) builder.setVibrate(longArrayOf(0, 600, 300, 600, 300, 600))
+
+        val notification = builder.build().apply {
+            // Keep ringing/vibrating like a real alarm clock until the user taps/dismisses it
+            if (soundEnabled) flags = flags or Notification.FLAG_INSISTENT
+        }
 
         val compat = NotificationManagerCompat.from(context)
         if (compat.areNotificationsEnabled()) {
-            compat.notify(200_000 + alarmId.toInt(), builder.build())
+            compat.notify(200_000 + alarmId.toInt(), notification)
         }
     }
 }

@@ -8,6 +8,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -53,6 +55,13 @@ class NotificationHelper @Inject constructor(
                 vibrationPattern = longArrayOf(0, 250, 250, 250)
                 setShowBadge(true)
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                setSound(
+                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                )
             }
 
             val overdueChannel = NotificationChannel(
@@ -103,8 +112,9 @@ class NotificationHelper @Inject constructor(
             .setContentTitle(event.title)
             .setContentText(buildContentText(event))
             .setStyle(NotificationCompat.BigTextStyle().bigText(buildBigText(event, reminder)))
-            .setPriority(if (reminder.isOverdue) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
             .setContentIntent(contentIntent)
             .setAutoCancel(true)
             .setColor(ContextCompat.getColor(context, com.daykeeper.R.color.primary))

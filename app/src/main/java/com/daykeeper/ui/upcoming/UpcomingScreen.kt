@@ -19,20 +19,22 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Upcoming
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import com.daykeeper.ui.components.GlassButton
+import com.daykeeper.ui.components.GlassIconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -81,12 +83,58 @@ fun UpcomingScreen(
 
     val today = Clock.System.now().toLocalDateTime(istZone).date
     val tomorrow = today.plus(1, DateTimeUnit.DAY)
-    val todayItems = uiState.items.filter { it.date == today }
-    val tomorrowItems = uiState.items.filter { it.date == tomorrow }
-    val laterItems = uiState.items.filter { it.date > tomorrow }
+    // Group strictly day-by-day in ascending chronological order
+    val groupedByDate = uiState.items
+        .sortedWith(compareBy({ it.date }, { it.time }))
+        .groupBy { it.date }
+        .toSortedMap()
+    var itemToDelete by remember { mutableStateOf<CalendarItem?>(null) }
 
     LaunchedEffect(Unit) {
         viewModel.refresh()
+    }
+
+    itemToDelete?.let { target ->
+        AlertDialog(
+            onDismissRequest = { itemToDelete = null },
+            title = {
+                Text(
+                    text = if (isMl) "ഡിലീറ്റ് ചെയ്യട്ടെ?" else "Delete Item?",
+                    style = KuttappiType.cardHeading
+                )
+            },
+            text = {
+                Text(
+                    text = if (isMl) {
+                        "\"${target.title}\" ഡിലീറ്റ് ചെയ്യണമെന്ന് ഉറപ്പാണോ?"
+                    } else {
+                        "Are you sure you want to delete \"${target.title}\"?"
+                    },
+                    style = KuttappiType.body
+                )
+            },
+            confirmButton = {
+                GlassButton(
+                    onClick = {
+                        viewModel.deleteItem(target)
+                        itemToDelete = null
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    containerColor = KuttappiColors.Error
+                ) {
+                    Text(
+                        if (isMl) "ഡിലീറ്റ്" else "Delete",
+                        color = Color.White,
+                        style = KuttappiType.buttonLabel
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { itemToDelete = null }) {
+                    Text(if (isMl) "റദ്ദാക്കുക" else "Cancel")
+                }
+            }
+        )
     }
 
     Surface(
@@ -223,39 +271,18 @@ fun UpcomingScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(KuttappiSpacing.md)
                 ) {
-                    if (todayItems.isNotEmpty()) {
-                        item {
-                            AgendaSection(
-                                title = if (isMl) "ഇന്ന്" else "TODAY",
-                                items = todayItems,
-                                showDate = false,
-                                onToggleAlarm = { id, en -> viewModel.toggleAlarm(id, en) },
-                                onComplete = { viewModel.completeItem(it) },
-                                onDelete = { viewModel.deleteItem(it) }
-                            )
+                    groupedByDate.forEach { (date, dayItems) ->
+                        val header = when (date) {
+                            today -> if (isMl) "ഇന്ന് • ${formatDayHeader(date)}" else "TODAY • ${formatDayHeader(date)}"
+                            tomorrow -> if (isMl) "നാളെ • ${formatDayHeader(date)}" else "TOMORROW • ${formatDayHeader(date)}"
+                            else -> formatDayHeader(date).uppercase()
                         }
-                    }
-                    if (tomorrowItems.isNotEmpty()) {
-                        item {
+                        item(key = date.toString()) {
                             AgendaSection(
-                                title = if (isMl) "നാളെ" else "TOMORROW",
-                                items = tomorrowItems,
-                                showDate = false,
+                                title = header,
+                                items = dayItems,
                                 onToggleAlarm = { id, en -> viewModel.toggleAlarm(id, en) },
-                                onComplete = { viewModel.completeItem(it) },
-                                onDelete = { viewModel.deleteItem(it) }
-                            )
-                        }
-                    }
-                    if (laterItems.isNotEmpty()) {
-                        item {
-                            AgendaSection(
-                                title = if (isMl) "പിന്നീട്" else "LATER",
-                                items = laterItems,
-                                showDate = true,
-                                onToggleAlarm = { id, en -> viewModel.toggleAlarm(id, en) },
-                                onComplete = { viewModel.completeItem(it) },
-                                onDelete = { viewModel.deleteItem(it) }
+                                onDelete = { itemToDelete = it }
                             )
                         }
                     }
@@ -270,9 +297,7 @@ fun UpcomingScreen(
 private fun AgendaSection(
     title: String,
     items: List<CalendarItem>,
-    showDate: Boolean,
     onToggleAlarm: (Long, Boolean) -> Unit,
-    onComplete: (CalendarItem) -> Unit,
     onDelete: (CalendarItem) -> Unit
 ) {
     Column {
@@ -281,9 +306,7 @@ private fun AgendaSection(
             items.forEachIndexed { index, item ->
                 UpcomingRow(
                     item = item,
-                    showDate = showDate,
                     onToggleAlarm = { onToggleAlarm(item.id, it) },
-                    onComplete = { onComplete(item) },
                     onDelete = { onDelete(item) }
                 )
                 if (index < items.lastIndex) {
@@ -297,9 +320,7 @@ private fun AgendaSection(
 @Composable
 private fun UpcomingRow(
     item: CalendarItem,
-    showDate: Boolean,
     onToggleAlarm: (Boolean) -> Unit,
-    onComplete: () -> Unit,
     onDelete: () -> Unit
 ) {
     val accent = when (item.type) {
@@ -312,11 +333,7 @@ private fun UpcomingRow(
         CalendarItemType.REMINDER -> Icons.Filled.Notifications
         CalendarItemType.EVENT -> Icons.Filled.Event
     }
-    val timeLabel = if (showDate) {
-        "${formatDatePretty(item.date)} • ${formatTime12(item.time)}"
-    } else {
-        formatTime12(item.time)
-    }
+    val timeLabel = formatTime12(item.time)
 
     Row(
         modifier = Modifier
@@ -364,30 +381,28 @@ private fun UpcomingRow(
         }
         if (item.type == CalendarItemType.ALARM) {
             Switch(checked = item.isEnabled, onCheckedChange = onToggleAlarm)
-        } else if (!item.isCompleted) {
-            IconButton(onClick = onComplete, modifier = Modifier.size(36.dp)) {
-                Icon(
-                    Icons.Filled.CheckCircle,
-                    contentDescription = "Complete",
-                    tint = KuttappiColors.Success,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+            Spacer(modifier = Modifier.width(8.dp))
         }
-        IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
+        GlassIconButton(
+            onClick = onDelete,
+            size = 42.dp,
+            containerColor = KuttappiColors.Error.copy(alpha = 0.14f),
+            isAccent = false
+        ) {
             Icon(
                 Icons.Filled.DeleteOutline,
                 contentDescription = "Delete",
                 tint = KuttappiColors.Error,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(23.dp)
             )
         }
     }
 }
 
-private fun formatDatePretty(date: LocalDate): String {
+private fun formatDayHeader(date: LocalDate): String {
+    val dow = date.dayOfWeek.name.take(3).lowercase().replaceFirstChar { it.uppercase() }
     val mon = date.month.name.take(3).lowercase().replaceFirstChar { it.uppercase() }
-    return "${date.dayOfMonth} $mon"
+    return "$dow, ${date.dayOfMonth} $mon ${date.year}"
 }
 
 private fun formatTime12(time: LocalTime): String {

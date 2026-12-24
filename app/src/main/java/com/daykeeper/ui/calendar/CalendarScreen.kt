@@ -24,13 +24,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Alarm
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,6 +39,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -84,10 +85,54 @@ fun CalendarScreen(
     val currentMonth = uiState.currentMonth
     val selectedDate = uiState.selectedDate
     val itemsByDate = uiState.allItems.groupBy { it.date }
-    val selectedItems = itemsByDate[selectedDate].orEmpty()
+    val selectedItems = itemsByDate[selectedDate].orEmpty().sortedBy { it.time }
+    var itemToDelete by remember { mutableStateOf<CalendarItem?>(null) }
 
     LaunchedEffect(Unit) {
         viewModel.refreshEvents()
+    }
+
+    itemToDelete?.let { target ->
+        AlertDialog(
+            onDismissRequest = { itemToDelete = null },
+            title = {
+                Text(
+                    text = if (isMl) "ഡിലീറ്റ് ചെയ്യട്ടെ?" else "Delete Item?",
+                    style = KuttappiType.cardHeading
+                )
+            },
+            text = {
+                Text(
+                    text = if (isMl) {
+                        "\"${target.title}\" ഡിലീറ്റ് ചെയ്യണമെന്ന് ഉറപ്പാണോ?"
+                    } else {
+                        "Are you sure you want to delete \"${target.title}\"?"
+                    },
+                    style = KuttappiType.body
+                )
+            },
+            confirmButton = {
+                GlassButton(
+                    onClick = {
+                        viewModel.deleteItem(target)
+                        itemToDelete = null
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    containerColor = KuttappiColors.Error
+                ) {
+                    Text(
+                        if (isMl) "ഡിലീറ്റ്" else "Delete",
+                        color = Color.White,
+                        style = KuttappiType.buttonLabel
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { itemToDelete = null }) {
+                    Text(if (isMl) "റദ്ദാക്കുക" else "Cancel")
+                }
+            }
+        )
     }
 
     Surface(
@@ -169,8 +214,7 @@ fun CalendarScreen(
                 date = selectedDate,
                 items = selectedItems,
                 onToggleAlarm = { id, enabled -> viewModel.toggleAlarm(id, enabled) },
-                onComplete = { viewModel.completeItem(it) },
-                onDelete = { viewModel.deleteItem(it) },
+                onDelete = { itemToDelete = it },
                 onAddClick = onAddClick,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -349,7 +393,6 @@ private fun DayDetailsSection(
     date: LocalDate,
     items: List<CalendarItem>,
     onToggleAlarm: (Long, Boolean) -> Unit,
-    onComplete: (CalendarItem) -> Unit,
     onDelete: (CalendarItem) -> Unit,
     onAddClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -469,13 +512,20 @@ private fun DayDetailsSection(
                             }
                             if (item.type == CalendarItemType.ALARM) {
                                 Switch(checked = item.isEnabled, onCheckedChange = { onToggleAlarm(item.id, it) })
-                            } else if (!item.isCompleted) {
-                                IconButton(onClick = { onComplete(item) }, modifier = Modifier.size(34.dp)) {
-                                    Icon(Icons.Filled.CheckCircle, contentDescription = "Complete", tint = KuttappiColors.Success, modifier = Modifier.size(20.dp))
-                                }
+                                Spacer(modifier = Modifier.width(8.dp))
                             }
-                            IconButton(onClick = { onDelete(item) }, modifier = Modifier.size(34.dp)) {
-                                Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete", tint = KuttappiColors.Error, modifier = Modifier.size(20.dp))
+                            GlassIconButton(
+                                onClick = { onDelete(item) },
+                                size = 42.dp,
+                                containerColor = KuttappiColors.Error.copy(alpha = 0.14f),
+                                isAccent = false
+                            ) {
+                                Icon(
+                                    Icons.Filled.DeleteOutline,
+                                    contentDescription = "Delete",
+                                    tint = KuttappiColors.Error,
+                                    modifier = Modifier.size(23.dp)
+                                )
                             }
                         }
                         IosHairlineDivider()

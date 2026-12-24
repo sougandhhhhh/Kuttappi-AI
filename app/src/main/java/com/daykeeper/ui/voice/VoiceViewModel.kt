@@ -209,13 +209,15 @@ class VoiceViewModel @Inject constructor(
             val draftSummary = pendingDraft?.toPromptSummary()
             val lower = transcript.lowercase()
             val userConfirmedHint = confirmKeywords.any { lower.contains(it) }
+            // Reply & speak in Malayalam whenever the user actually speaks Malayalam, even if UI is English
+            val replyInMalayalam = isMl || transcript.any { it in '\u0D00'..'\u0D7F' }
 
             val llmResult = groqClient.understandCommand(
                 userText = transcript,
                 history = conversationHistory.toList(),
                 currentDateTimeIso = now.toString(),
                 currentDayOfWeek = now.dayOfWeek.name,
-                isMalayalam = isMl,
+                isMalayalam = replyInMalayalam,
                 pendingDraftSummary = draftSummary,
                 scheduleSummary = scheduleSummary
             )
@@ -234,7 +236,7 @@ class VoiceViewModel @Inject constructor(
                     val (exec, nextDraft) = actionExecutor.executeWithDraft(
                         action = llmResult.data,
                         currentDraft = pendingDraft,
-                        isMalayalam = isMl,
+                        isMalayalam = replyInMalayalam,
                         userConfirmedHint = userConfirmedHint
                     )
                     pendingDraft = nextDraft
@@ -271,7 +273,8 @@ class VoiceViewModel @Inject constructor(
             )
         }
 
-        voiceOutput.setPreferredLanguage(_uiState.value.language == "ml")
+        val speakMl = _uiState.value.language == "ml" || text.any { it in '\u0D00'..'\u0D7F' }
+        voiceOutput.setPreferredLanguage(speakMl)
         voiceOutput.speak(
             text = text,
             onStart = {
