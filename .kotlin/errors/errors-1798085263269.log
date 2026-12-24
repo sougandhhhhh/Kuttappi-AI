@@ -1,0 +1,230 @@
+kotlin version: 2.0.0
+error message: java.lang.IllegalStateException: <MESSAGES><info>[ksp] loaded provider(s): [androidx.room.RoomKspProcessor$Provider, dagger.hilt.processor.internal.uninstallmodules.KspUninstallModulesProcessor$Provider, dagger.hilt.android.processor.internal.customtestapplication.KspCustomTestApplicationProcessor$Provider, dagger.hilt.processor.internal.aliasof.KspAliasOfProcessor$Provider, dagger.hilt.android.processor.internal.viewmodel.KspViewModelProcessor$Provider, dagger.hilt.processor.internal.earlyentrypoint.KspEarlyEntryPointProcessor$Provider, dagger.hilt.processor.internal.generatesrootinput.KspGeneratesRootInputProcessor$Provider, dagger.hilt.android.processor.internal.androidentrypoint.KspAndroidEntryPointProcessor$Provider, dagger.hilt.processor.internal.originatingelement.KspOriginatingElementProcessor$Provider, dagger.hilt.android.processor.internal.bindvalue.KspBindValueProcessor$Provider, dagger.hilt.processor.internal.definecomponent.KspDefineComponentProcessor$Provider, dagger.hilt.processor.internal.root.KspRootProcessor$Provider, dagger.hilt.processor.internal.aggregateddeps.KspAggregatedDepsProcessor$Provider, dagger.hilt.processor.internal.root.KspComponentTreeDepsProcessor$Provider, dagger.internal.codegen.KspComponentProcessor$Provider]</info>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/entity/EventEntity.kt:26: start_date_time referenced in the index does not exists in the Entity. Available column names:id, title, description, startDateTime, endDateTime, location, categoryId, repeatRule, status, createdAt, updatedAt, reminderIds</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/entity/EventEntity.kt:26: category_id referenced in the index does not exists in the Entity. Available column names:id, title, description, startDateTime, endDateTime, location, categoryId, repeatRule, status, createdAt, updatedAt, reminderIds</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/entity/EventEntity.kt:26: created_at referenced in the index does not exists in the Entity. Available column names:id, title, description, startDateTime, endDateTime, location, categoryId, repeatRule, status, createdAt, updatedAt, reminderIds</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/entity/EventEntity.kt:26: (category_id) referenced in the foreign key does not exists in the Entity. Available column names:id, title, description, startDateTime, endDateTime, location, categoryId, repeatRule, status, createdAt, updatedAt, reminderIds</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/entity/ReminderEntity.kt:27: event_id referenced in the index does not exists in the Entity. Available column names:id, eventId, triggerAt, type, isEnabled, isDelivered, snoozedUntil, createdAt</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/entity/ReminderEntity.kt:27: trigger_at referenced in the index does not exists in the Entity. Available column names:id, eventId, triggerAt, type, isEnabled, isDelivered, snoozedUntil, createdAt</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/entity/ReminderEntity.kt:27: is_enabled referenced in the index does not exists in the Entity. Available column names:id, eventId, triggerAt, type, isEnabled, isDelivered, snoozedUntil, createdAt</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/entity/ReminderEntity.kt:27: is_delivered referenced in the index does not exists in the Entity. Available column names:id, eventId, triggerAt, type, isEnabled, isDelivered, snoozedUntil, createdAt</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/entity/ReminderEntity.kt:27: snoozed_until referenced in the index does not exists in the Entity. Available column names:id, eventId, triggerAt, type, isEnabled, isDelivered, snoozedUntil, createdAt</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/entity/ReminderEntity.kt:27: (event_id) referenced in the foreign key does not exists in the Entity. Available column names:id, eventId, triggerAt, type, isEnabled, isDelivered, snoozedUntil, createdAt</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/EventDao.kt:37: There is a problem with the query: [SQLITE_ERROR] SQL error or missing database (no such column: start_date_time)</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/EventDao.kt:37: Not sure how to convert a Cursor to this method&#39;s return type (java.util.List&lt;com.daykeeper.data.local.entity.EventEntity&gt;).</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/EventDao.kt:40: There is a problem with the query: [SQLITE_ERROR] SQL error or missing database (no such column: start_date_time)</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/EventDao.kt:40: Not sure how to convert a Cursor to this method&#39;s return type (kotlinx.coroutines.flow.Flow&lt;java.util.List&lt;com.daykeeper.data.local.entity.EventEntity&gt;&gt;).</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/EventDao.kt:43: There is a problem with the query: [SQLITE_ERROR] SQL error or missing database (no such column: start_date_time)</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/EventDao.kt:43: Not sure how to convert a Cursor to this method&#39;s return type (java.util.List&lt;com.daykeeper.data.local.entity.EventEntity&gt;).</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/EventDao.kt:46: There is a problem with the query: [SQLITE_ERROR] SQL error or missing database (no such column: start_date_time)</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/EventDao.kt:46: Not sure how to convert a Cursor to this method&#39;s return type (kotlinx.coroutines.flow.Flow&lt;java.util.List&lt;com.daykeeper.data.local.entity.EventEntity&gt;&gt;).</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/EventDao.kt:49: There is a problem with the query: [SQLITE_ERROR] SQL error or missing database (no such column: start_date_time)</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/EventDao.kt:49: Not sure how to convert a Cursor to this method&#39;s return type (java.util.List&lt;com.daykeeper.data.local.entity.EventEntity&gt;).</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/EventDao.kt:52: There is a problem with the query: [SQLITE_ERROR] SQL error or missing database (no such column: start_date_time)</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/EventDao.kt:52: Not sure how to convert a Cursor to this method&#39;s return type (kotlinx.coroutines.flow.Flow&lt;java.util.List&lt;com.daykeeper.data.local.entity.EventEntity&gt;&gt;).</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/EventDao.kt:55: There is a problem with the query: [SQLITE_ERROR] SQL error or missing database (no such column: start_date_time)</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/EventDao.kt:55: Not sure how to convert a Cursor to this method&#39;s return type (java.util.List&lt;com.daykeeper.data.local.entity.EventEntity&gt;).</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/EventDao.kt:58: There is a problem with the query: [SQLITE_ERROR] SQL error or missing database (no such column: start_date_time)</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/EventDao.kt:58: Not sure how to convert a Cursor to this method&#39;s return type (kotlinx.coroutines.flow.Flow&lt;java.util.List&lt;com.daykeeper.data.local.entity.EventEntity&gt;&gt;).</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/EventDao.kt:61: There is a problem with the query: [SQLITE_ERROR] SQL error or missing database (no such column: start_date_time)</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/EventDao.kt:61: Not sure how to convert a Cursor to this method&#39;s return type (java.util.List&lt;com.daykeeper.data.local.entity.EventEntity&gt;).</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/EventDao.kt:64: There is a problem with the query: [SQLITE_ERROR] SQL error or missing database (no such column: created_at)</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/EventDao.kt:64: Not sure how to convert a Cursor to this method&#39;s return type (java.util.List&lt;com.daykeeper.data.local.entity.EventEntity&gt;).</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/EventDao.kt:67: There is a problem with the query: [SQLITE_ERROR] SQL error or missing database (no such column: created_at)</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/EventDao.kt:67: Not sure how to convert a Cursor to this method&#39;s return type (kotlinx.coroutines.flow.Flow&lt;java.util.List&lt;com.daykeeper.data.local.entity.EventEntity&gt;&gt;).</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/EventDao.kt:70: There is a problem with the query: [SQLITE_ERROR] SQL error or missing database (no such column: start_date_time)</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/EventDao.kt:70: Not sure how to convert a Cursor to this method&#39;s return type (java.util.List&lt;com.daykeeper.data.local.entity.EventEntity&gt;).</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/EventDao.kt:73: There is a problem with the query: [SQLITE_ERROR] SQL error or missing database (no such column: updated_at)</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/EventDao.kt:76: There is a problem with the query: [SQLITE_ERROR] SQL error or missing database (no such column: updated_at)</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/EventDao.kt:79: There is a problem with the query: [SQLITE_ERROR] SQL error or missing database (no such column: reminder_ids)</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/CategoryDao.kt:36: There is a problem with the query: [SQLITE_ERROR] SQL error or missing database (no such column: sort_order)</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/CategoryDao.kt:36: Not sure how to convert a Cursor to this method&#39;s return type (java.util.List&lt;com.daykeeper.data.local.entity.CategoryEntity&gt;).</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/CategoryDao.kt:39: There is a problem with the query: [SQLITE_ERROR] SQL error or missing database (no such column: sort_order)</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/CategoryDao.kt:39: Not sure how to convert a Cursor to this method&#39;s return type (kotlinx.coroutines.flow.Flow&lt;java.util.List&lt;com.daykeeper.data.local.entity.CategoryEntity&gt;&gt;).</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/CategoryDao.kt:42: There is a problem with the query: [SQLITE_ERROR] SQL error or missing database (no such column: is_system)</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/CategoryDao.kt:42: Not sure how to convert a Cursor to this method&#39;s return type (java.util.List&lt;com.daykeeper.data.local.entity.CategoryEntity&gt;).</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/ReminderDao.kt:32: There is a problem with the query: [SQLITE_ERROR] SQL error or missing database (no such column: event_id)</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/ReminderDao.kt:41: There is a problem with the query: [SQLITE_ERROR] SQL error or missing database (no such column: event_id)</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/ReminderDao.kt:41: Not sure how to convert a Cursor to this method&#39;s return type (java.util.List&lt;com.daykeeper.data.local.entity.ReminderEntity&gt;).</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/ReminderDao.kt:44: There is a problem with the query: [SQLITE_ERROR] SQL error or missing database (no such column: event_id)</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/ReminderDao.kt:44: Not sure how to convert a Cursor to this method&#39;s return type (kotlinx.coroutines.flow.Flow&lt;java.util.List&lt;com.daykeeper.data.local.entity.ReminderEntity&gt;&gt;).</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/ReminderDao.kt:47: There is a problem with the query: [SQLITE_ERROR] SQL error or missing database (no such column: is_enabled)</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/ReminderDao.kt:47: Not sure how to convert a Cursor to this method&#39;s return type (java.util.List&lt;com.daykeeper.data.local.entity.ReminderEntity&gt;).</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/ReminderDao.kt:50: There is a problem with the query: [SQLITE_ERROR] SQL error or missing database (no such column: is_enabled)</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/ReminderDao.kt:50: Not sure how to convert a Cursor to this method&#39;s return type (kotlinx.coroutines.flow.Flow&lt;java.util.List&lt;com.daykeeper.data.local.entity.ReminderEntity&gt;&gt;).</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/ReminderDao.kt:53: There is a problem with the query: [SQLITE_ERROR] SQL error or missing database (no such column: is_enabled)</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/ReminderDao.kt:53: Not sure how to convert a Cursor to this method&#39;s return type (java.util.List&lt;com.daykeeper.data.local.entity.ReminderEntity&gt;).</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/ReminderDao.kt:56: There is a problem with the query: [SQLITE_ERROR] SQL error or missing database (no such column: is_enabled)</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/ReminderDao.kt:56: Not sure how to convert a Cursor to this method&#39;s return type (kotlinx.coroutines.flow.Flow&lt;java.util.List&lt;com.daykeeper.data.local.entity.ReminderEntity&gt;&gt;).</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/ReminderDao.kt:59: There is a problem with the query: [SQLITE_ERROR] SQL error or missing database (no such column: is_enabled)</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/ReminderDao.kt:59: Not sure how to convert a Cursor to this method&#39;s return type (java.util.List&lt;com.daykeeper.data.local.entity.ReminderEntity&gt;).</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/ReminderDao.kt:62: There is a problem with the query: [SQLITE_ERROR] SQL error or missing database (no such column: is_enabled)</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/ReminderDao.kt:62: Not sure how to convert a Cursor to this method&#39;s return type (java.util.List&lt;com.daykeeper.data.local.entity.ReminderEntity&gt;).</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/ReminderDao.kt:65: There is a problem with the query: [SQLITE_ERROR] SQL error or missing database (no such column: is_enabled)</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/ReminderDao.kt:65: Not sure how to convert a Cursor to this method&#39;s return type (kotlinx.coroutines.flow.Flow&lt;java.util.List&lt;com.daykeeper.data.local.entity.ReminderEntity&gt;&gt;).</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/ReminderDao.kt:68: There is a problem with the query: [SQLITE_ERROR] SQL error or missing database (no such column: is_delivered)</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/ReminderDao.kt:71: There is a problem with the query: [SQLITE_ERROR] SQL error or missing database (no such column: snoozed_until)</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/ReminderDao.kt:74: There is a problem with the query: [SQLITE_ERROR] SQL error or missing database (no such column: trigger_at)</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/ReminderDao.kt:77: There is a problem with the query: [SQLITE_ERROR] SQL error or missing database (no such column: is_enabled)</error>
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/ReminderDao.kt:80: There is a problem with the query: [SQLITE_ERROR] SQL error or missing database (no such column: trigger_at)</error>
+
+<error>[ksp] [Hilt] @InstallIn, &#39;value&#39; class is invalid or missing: @dagger.hilt.InstallIn({})
+[1;31m[Hilt] Processing did not complete. See error above for details.[0m - dagger.hilt.InstallIn</error>
+
+<error>Error occurred in KSP, check log for detail</error>
+
+<error path="C:\Users\kpsou\OneDrive\Desktop\myAchan\app\src\main\java\com\daykeeper\domain\model\Reminder.kt" line="30" column="53">Property getter or setter expected</error>
+
+<error path="C:\Users\kpsou\OneDrive\Desktop\myAchan\app\src\main\java\com\daykeeper\reminder\receiver\ReminderReceiver.kt" line="57" column="67">Expecting &#39;)</error>
+
+<error path="C:\Users\kpsou\OneDrive\Desktop\myAchan\app\src\main\java\com\daykeeper\reminder\receiver\ReminderReceiver.kt" line="57" column="69">Expecting an element</error>
+
+<error path="C:\Users\kpsou\OneDrive\Desktop\myAchan\app\src\main\java\com\daykeeper\reminder\receiver\ReminderReceiver.kt" line="57" column="78">Expecting an element</error>
+
+<error path="C:\Users\kpsou\OneDrive\Desktop\myAchan\app\src\main\java\com\daykeeper\reminder\receiver\ReminderReceiver.kt" line="57" column="83">Expecting an expression</error>
+
+<error path="C:\Users\kpsou\OneDrive\Desktop\myAchan\app\src\main\java\com\daykeeper\reminder\receiver\ReminderReceiver.kt" line="57" column="84">Unexpected tokens (use &#39;;&#39; to separate expressions on the same line)</error>
+
+<error path="C:\Users\kpsou\OneDrive\Desktop\myAchan\app\src\main\java\com\daykeeper\ui\event\EventFormViewModel.kt" line="132" column="26">Unexpected tokens (use &#39;;&#39; to separate expressions on the same line)</error>
+
+<error path="C:\Users\kpsou\OneDrive\Desktop\myAchan\app\src\main\java\com\daykeeper\ui\event\EventFormViewModel.kt" line="175" column="36">Unexpected tokens (use &#39;;&#39; to separate expressions on the same line)</error>
+
+<error path="C:\Users\kpsou\OneDrive\Desktop\myAchan\app\src\main\java\com\daykeeper\ui\settings\SettingsScreen.kt" line="287" column="51">Expecting &#39;)&#39;</error>
+
+<error path="C:\Users\kpsou\OneDrive\Desktop\myAchan\app\src\main\java\com\daykeeper\ui\settings\SettingsScreen.kt" line="287" column="53">Unexpected tokens (use &#39;;&#39; to separate expressions on the same line)</error>
+
+<error path="C:\Users\kpsou\OneDrive\Desktop\myAchan\app\src\main\java\com\daykeeper\ui\voice\VoiceViewModel.kt" line="74" column="19">Expecting an element</error>
+
+</MESSAGES>ao.kt:41: There is a problem with the query: [SQLITE_ERROR] SQL error or missing database (no such column: event_id)</error>
+
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/ReminderDao.kt:41: Not sure how to convert a Cursor to this method&#39;s return type (java.util.List&lt;com.daykeeper.data.local.entity.ReminderEntity&gt;).</error>
+
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/ReminderDao.kt:44: There is a problem with the query: [SQLITE_ERROR] SQL error or missing database (no such column: event_id)</error>
+
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/ReminderDao.kt:44: Not sure how to convert a Cursor to this method&#39;s return type (kotlinx.coroutines.flow.Flow&lt;java.util.List&lt;com.daykeeper.data.local.entity.ReminderEntity&gt;&gt;).</error>
+
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/ReminderDao.kt:47: There is a problem with the query: [SQLITE_ERROR] SQL error or missing database (no such column: is_enabled)</error>
+
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/ReminderDao.kt:47: Not sure how to convert a Cursor to this method&#39;s return type (java.util.List&lt;com.daykeeper.data.local.entity.ReminderEntity&gt;).</error>
+
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/ReminderDao.kt:50: There is a problem with the query: [SQLITE_ERROR] SQL error or missing database (no such column: is_enabled)</error>
+
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/ReminderDao.kt:50: Not sure how to convert a Cursor to this method&#39;s return type (kotlinx.coroutines.flow.Flow&lt;java.util.List&lt;com.daykeeper.data.local.entity.ReminderEntity&gt;&gt;).</error>
+
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/ReminderDao.kt:53: There is a problem with the query: [SQLITE_ERROR] SQL error or missing database (no such column: is_enabled)</error>
+
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/ReminderDao.kt:53: Not sure how to convert a Cursor to this method&#39;s return type (java.util.List&lt;com.daykeeper.data.local.entity.ReminderEntity&gt;).</error>
+
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/ReminderDao.kt:56: There is a problem with the query: [SQLITE_ERROR] SQL error or missing database (no such column: is_enabled)</error>
+
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/ReminderDao.kt:56: Not sure how to convert a Cursor to this method&#39;s return type (kotlinx.coroutines.flow.Flow&lt;java.util.List&lt;com.daykeeper.data.local.entity.ReminderEntity&gt;&gt;).</error>
+
+
+<error>[ksp] C:/Users/kpsou/OneDrive/Desktop/myAchan/app/src/main/java/com/daykeeper/data/local/dao/ReminderDao.kt:59: There is a problem with the query: [SQLITE_E                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                
+	at org.jetbrains.kotlin.compilerRunner.CompilerOutputParser.parseCompilerMessagesFromReader(CompilerOutputParser.kt:76)
+	at org.jetbrains.kotlin.compilerRunner.UtilsKt.processCompilerOutput(utils.kt:34)
+	at org.jetbrains.kotlin.compilerRunner.GradleKotlinCompilerWork.compileInProcessImpl(GradleKotlinCompilerWork.kt:393)
+	at org.jetbrains.kotlin.compilerRunner.GradleKotlinCompilerWork.access$compileInProcessImpl(GradleKotlinCompilerWork.kt:85)
+	at org.jetbrains.kotlin.compilerRunner.GradleKotlinCompilerWork$compileInProcess$future$1.call(GradleKotlinCompilerWork.kt:364)
+	at org.jetbrains.kotlin.compilerRunner.GradleKotlinCompilerWork$compileInProcess$future$1.call(GradleKotlinCompilerWork.kt:363)
+	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:264)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635)
+	at java.base/java.lang.Thread.run(Thread.java:840)
+Caused by: org.xml.sax.SAXParseException; lineNumber: 138; columnNumber: 1; An invalid XML character (Unicode: 0x1b) was found in the element content of the document.
+	at java.xml/com.sun.org.apache.xerces.internal.util.ErrorHandlerWrapper.createSAXParseException(ErrorHandlerWrapper.java:204)
+	at java.xml/com.sun.org.apache.xerces.internal.util.ErrorHandlerWrapper.fatalError(ErrorHandlerWrapper.java:178)
+	at java.xml/com.sun.org.apache.xerces.internal.impl.XMLErrorReporter.reportError(XMLErrorReporter.java:400)
+	at java.xml/com.sun.org.apache.xerces.internal.impl.XMLErrorReporter.reportError(XMLErrorReporter.java:327)
+	at java.xml/com.sun.org.apache.xerces.internal.impl.XMLScanner.reportFatalError(XMLScanner.java:1465)
+	at java.xml/com.sun.org.apache.xerces.internal.impl.XMLDocumentFragmentScannerImpl$FragmentContentDriver.next(XMLDocumentFragmentScannerImpl.java:2854)
+	at java.xml/com.sun.org.apache.xerces.internal.impl.XMLDocumentScannerImpl.next(XMLDocumentScannerImpl.java:605)
+	at java.xml/com.sun.org.apache.xerces.internal.impl.XMLDocumentFragmentScannerImpl.scanDocument(XMLDocumentFragmentScannerImpl.java:542)
+	at java.xml/com.sun.org.apache.xerces.internal.parsers.XML11Configuration.parse(XML11Configuration.java:889)
+	at java.xml/com.sun.org.apache.xerces.internal.parsers.XML11Configuration.parse(XML11Configuration.java:825)
+	at java.xml/com.sun.org.apache.xerces.internal.parsers.XMLParser.parse(XMLParser.java:141)
+	at java.xml/com.sun.org.apache.xerces.internal.parsers.AbstractSAXParser.parse(AbstractSAXParser.java:1224)
+	at java.xml/com.sun.org.apache.xerces.internal.jaxp.SAXParserImpl$JAXPSAXParser.parse(SAXParserImpl.java:637)
+	at java.xml/com.sun.org.apache.xerces.internal.jaxp.SAXParserImpl.parse(SAXParserImpl.java:326)
+	at org.jetbrains.kotlin.compilerRunner.CompilerOutputParser.parseCompilerMessagesFromReader(CompilerOutputParser.kt:65)
+	... 9 more
+
+

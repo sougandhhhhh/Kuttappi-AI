@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Primary - Navy/Blue (Dark) -->
+    <color name="primary">#64B5F6</color>
+    <color name="primary_variant">#1E3A5F</color>
+    <color name="primary_light">#90CAF9</color>
+    <color name="on_primary">#0D1B2A</color>
+
+    <!-- Secondary -->
+    <color name="secondary">#81C784</color>
+    <color name="secondary_variant">#2E7D32</color>
+    <color name="secondary_light">#A5D6A7</color>
+    <color name="on_secondary">#0D1B2A</color>
+
+    <!-- Error -->
+    <color name="error">#EF5350</color>
+    <color name="on_error">#FFFFFF</color>
+
+    <!-- Surface -->
+    <color name="surface">#152D4A</color>
+    <color name="on_surface">#E8F0FE</color>
+    <color name="surface_variant">#1E3A5F</color>
+    <color name="on_surface_variant">#B0C4DE</color>
+
+    <!-- Background -->
+    <color name="background">#0D1B2A</color>
+    <color name="on_background">#E8F0FE</color>
+
+    <!-- Category colors (same for dark mode) -->
+    <color name="category_work">#64B5F6</color>
+    <color name="category_personal">#81C784</color>
+    <color name="category_medical">#EF5350</color>
+    <color name="category_family">#FFAB40</color>
+    <color name="category_other">#90A4AE</color>
+
+    <!-- Status colors -->
+    <color name="success">#81C784</color>
+    <color name="warning">#FFAB40</color>
+    <color name="info">#64B5F6</color>
+</resources>

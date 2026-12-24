@@ -1,0 +1,167 @@
+package com.daykeeper.ui.calendar
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.daykeeper.domain.model.Alarm
+import com.daykeeper.domain.model.Event
+import com.daykeeper.domain.model.EventStatus
+import com.daykeeper.domain.repository.AlarmRepository
+import com.daykeeper.domain.repository.EventRepository
+import com.daykeeper.domain.usecase.CompleteEventUseCase
+import com.daykeeper.domain.usecase.DeleteEventUseCase
+import com.daykeeper.reminder.scheduler.KuttappiAlarmController
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.datetime.Clock
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.minus
+import kotlinx.datetime.plus
+import kotlinx.datetime.toLocalDateTime
+import javax.inject.Inject
+
+enum class CalendarItemType {
+    ALARM,
+    REMINDER,
+    EVENT
+}
+
+data class CalendarItem(
+    val id: Long,
+    val type: CalendarItemType,
+    val title: String,
+    val subtitle: String,
+    val location: String,
+    val date: LocalDate,
+    val time: LocalTime,
+    val isEnabled: Boolean = true,
+    val isCompleted: Boolean = false
+)
+
+private val istZone: TimeZone = TimeZone.of("Asia/Kolkata")
+private fun todayIst(): LocalDate = Clock.System.now().toLocalDateTime(istZone).date
+
+@HiltViewModel
+class CalendarViewModel @Inject constructor(
+    private val alarmRepository: AlarmRepository,
+    private val eventRepository: EventRepository,
+    private val completeEventUseCase: CompleteEventUseCase,
+    private val deleteEventUseCase: DeleteEventUseCase,
+    private val alarmController: KuttappiAlarmController
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(CalendarUiState())
+    val uiState: StateFlow<CalendarUiState> = _uiState
+
+    private var allEvents: List<Event> = emptyList()
+    private var allAlarms: List<Alarm> = emptyList()
+
+    init {
+        viewModelScope.launch {
+            alarmRepository.observeAllAlarms().collect { alarms ->
+                allAlarms = alarms
+                rebuildItems()
+            }
+        }
+        refreshEvents()
+    }
+
+    fun refreshEvents() {
+        viewModelScope.launch {
+            allEvents = runCatching { eventRepository.getAllEvents() }.getOrDefault(emptyList())
+            rebuildItems()
+        }
+    }
+
+    private fun rebuildItems() {
+        val items = mutableListOf<CalendarItem>()
+        allAlarms.forEach { alarm ->
+            items.add(
+                CalendarItem(
+                    id = alarm.id,
+                    type = CalendarItemType.ALARM,
+                    title = alarm.title,
+                    subtitle = alarm.repeat.label,
+                    location = "",
+                    date = alarm.date,
+                    time = alarm.time,
+                    isEnabled = alarm.isEnabled
+                )
+            )
+        }
+        allEvents.forEach { event ->
+            val dt = event.startDateTime.toLocalDateTime(istZone)
+            val isReminder = event.categoryId == 2L
+            items.add(
+                CalendarItem(
+                    id = event.id,
+                    type = if (isReminder) CalendarItemType.REMINDER else CalendarItemType.EVENT,
+                    title = event.title,
+                    subtitle = event.description,
+                    location = event.location,
+                    date = dt.date,
+                    time = dt.time,
+                    isCompleted = event.status == EventStatus.Completed
+                )
+            )
+        }
+        _uiState.update { it.copy(allItems = items.sortedWith(compareBy({ item -> item.date }, { item -> item.time })), isLoading = false) }
+    }
+
+    fun onNextMonth() = _uiState.update {
+        it.copy(currentMonth = it.currentMonth.plus(1, DateTimeUnit.MONTH))
+    }
+
+    fun onPreviousMonth() = _uiState.update {
+        it.copy(currentMonth = it.currentMonth.minus(1, DateTimeUnit.MONTH))
+    }
+
+    fun onToday() {
+        val today = todayIst()
+        _uiState.update { it.copy(currentMonth = today, selectedDate = today) }
+        refreshEvents()
+    }
+
+    fun onDayClick(date: LocalDate) = _uiState.update { it.copy(selectedDate = date) }
+
+    fun toggleAlarm(id: Long, enabled: Boolean) {
+        viewModelScope.launch {
+            alarmRepository.setAlarmEnabled(id, enabled)
+            val alarm = alarmRepository.getAlarm(id) ?: return@launch
+            if (enabled) alarmController.scheduleAlarm(alarm) else alarmController.cancelAlarm(id)
+        }
+    }
+
+    fun deleteItem(item: CalendarItem) {
+        viewModelScope.launch {
+            if (item.type == CalendarItemType.ALARM) {
+                alarmController.cancelAlarm(item.id)
+                alarmRepository.deleteAlarm(item.id)
+            } else {
+                deleteEventUseCase.execute(item.id)
+                refreshEvents()
+            }
+        }
+    }
+
+    fun completeItem(item: CalendarItem) {
+        if (item.type == CalendarItemType.ALARM) return
+        viewModelScope.launch {
+            completeEventUseCase.execute(item.id)
+            refreshEvents()
+        }
+    }
+}
+
+data class CalendarUiState(
+    val currentMonth: LocalDate = todayIst(),
+    val selectedDate: LocalDate = todayIst(),
+    val allItems: List<CalendarItem> = emptyList(),
+    val isLoading: Boolean = true
+)

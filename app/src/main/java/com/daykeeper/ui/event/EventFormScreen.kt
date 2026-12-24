@@ -1,0 +1,687 @@
+package com.daykeeper.ui.event
+
+import android.app.DatePickerDialog
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccessTime
+import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.TimePickerDefaults
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import com.daykeeper.ui.components.GlassButton
+import com.daykeeper.ui.components.glassBorder
+import com.daykeeper.ui.components.glassGradient
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.hilt.navigation.compose.hiltViewModel
+import com.daykeeper.domain.model.ReminderPreset
+import com.daykeeper.ui.components.IosCard
+import com.daykeeper.ui.components.IosHairlineDivider
+import com.daykeeper.ui.components.IosSectionHeader
+import com.daykeeper.ui.components.IosSegmentedToggle
+import com.daykeeper.ui.theme.KuttappiColors
+import com.daykeeper.ui.theme.KuttappiSpacing
+import com.daykeeper.ui.theme.KuttappiType
+import com.daykeeper.ui.theme.LocalIsMalayalam
+import com.daykeeper.ui.theme.Typography
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalTime
+
+@Composable
+fun EventFormScreen(
+    @Suppress("UNUSED_PARAMETER") eventId: Long? = null,
+    onSave: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onCancel: () -> Unit = {},
+    onAddWithAi: () -> Unit = {},
+    viewModel: EventFormViewModel = hiltViewModel()
+) {
+    val uiState by viewModel.uiState.collectAsState()
+    val isMl = LocalIsMalayalam.current
+    val context = LocalContext.current
+    var showTimeDialog by remember { mutableStateOf(false) }
+    var showCustomAlarmDialog by remember { mutableStateOf(false) }
+    var showCustomNotifDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(uiState.saveSuccess) {
+        if (uiState.saveSuccess) {
+            viewModel.resetForm()
+            onSave()
+        }
+    }
+
+    fun openDatePicker() {
+        DatePickerDialog(
+            context,
+            { _, year, month, day -> viewModel.onEventDateChange(LocalDate(year, month + 1, day)) },
+            uiState.eventDate.year,
+            uiState.eventDate.monthNumber - 1,
+            uiState.eventDate.dayOfMonth
+        ).show()
+    }
+
+    if (showTimeDialog) {
+        KuttappiTimePickerDialog(
+            initialTime = uiState.eventTime,
+            onDismiss = { showTimeDialog = false },
+            onConfirm = { picked ->
+                viewModel.onEventTimeChange(picked)
+                showTimeDialog = false
+            }
+        )
+    }
+
+    if (showCustomAlarmDialog) {
+        KuttappiTimePickerDialog(
+            initialTime = uiState.customAlarmTime ?: uiState.eventTime,
+            onDismiss = { showCustomAlarmDialog = false },
+            onConfirm = { picked ->
+                viewModel.onCustomAlarmTimeSelected(picked)
+                showCustomAlarmDialog = false
+            }
+        )
+    }
+
+    if (showCustomNotifDialog) {
+        KuttappiTimePickerDialog(
+            initialTime = uiState.customNotificationTime ?: uiState.eventTime,
+            onDismiss = { showCustomNotifDialog = false },
+            onConfirm = { picked ->
+                viewModel.onCustomNotificationTimeSelected(picked)
+                showCustomNotifDialog = false
+            }
+        )
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
+    ) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            LazyColumn(
+                modifier = Modifier
+                    .widthIn(max = 680.dp)
+                    .fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+            // Bold iOS Large Title
+            item {
+                Text(
+                    text = if (isMl) "പുതിയ പരിപാടി" else "New Event",
+                    fontSize = 30.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    letterSpacing = (-0.5).sp,
+                    modifier = Modifier.padding(start = 4.dp, bottom = 2.dp)
+                )
+            }
+
+            // Quick option: Add with Kuttappi AI voice assistant
+            item {
+                Surface(
+                    onClick = onAddWithAi,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .shadow(
+                            elevation = 6.dp,
+                            shape = RoundedCornerShape(18.dp),
+                            ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                            spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                        ),
+                    shape = RoundedCornerShape(18.dp),
+                    color = Color.Transparent,
+                    border = glassBorder(isAccent = false, width = 0.9.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(glassGradient(MaterialTheme.colorScheme.primaryContainer, isAccent = false))
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(MaterialTheme.colorScheme.primary),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Mic,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isMl) "കുട്ടാപ്പി AI വഴി ചേർക്കുക" else "Add with Kuttappi AI",
+                                style = KuttappiType.cardHeading.copy(
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            )
+                            Text(
+                                text = if (isMl) "സംസാരിച്ച് എളുപ്പത്തിൽ സെറ്റ് ചെയ്യൂ"
+                                else "Speak naturally to set event & alarm",
+                                style = KuttappiType.caption.copy(
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
+                                )
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Filled.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+
+            // Validation error
+            uiState.validationError?.let { err ->
+                item {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.errorContainer
+                    ) {
+                        Text(
+                            err,
+                            style = KuttappiType.secondary.copy(color = MaterialTheme.colorScheme.onErrorContainer),
+                            modifier = Modifier.padding(14.dp)
+                        )
+                    }
+                }
+            }
+
+            // Group 1: 1. Event Name & 3. Location (Clean iOS Inset Grouped Inputs)
+            item {
+                IosCard(contentPadding = 0.dp) {
+                    IosInputRow(
+                        icon = Icons.Filled.Event,
+                        iconTint = KuttappiColors.Info,
+                        placeholder = if (isMl) "1. പരിപാടിയുടെ പേര്" else "1. Event Name",
+                        value = uiState.eventName,
+                        onValueChange = { viewModel.onEventNameChange(it) }
+                    )
+                    IosHairlineDivider(modifier = Modifier.padding(start = 58.dp))
+                    IosInputRow(
+                        icon = Icons.Filled.LocationOn,
+                        iconTint = KuttappiColors.Success,
+                        placeholder = if (isMl) "3. സ്ഥലം (ഐച്ഛികം)" else "3. Location (optional)",
+                        value = uiState.location,
+                        onValueChange = { viewModel.onLocationChange(it) }
+                    )
+                }
+            }
+
+            // Group 2: 2. Event Time (Date & Time)
+            item {
+                Column {
+                    IosSectionHeader(title = if (isMl) "2. പരിപാടിയുടെ സമയം" else "2. Event Time")
+                    IosCard(contentPadding = 12.dp) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            IosDateTimePill(
+                                label = if (isMl) "തീയതി" else "Date",
+                                value = formatDatePretty(uiState.eventDate),
+                                icon = Icons.Filled.Event,
+                                tint = KuttappiColors.Info,
+                                onClick = { openDatePicker() },
+                                modifier = Modifier.weight(1.1f)
+                            )
+                            IosDateTimePill(
+                                label = if (isMl) "സമയം" else "Time",
+                                value = formatTime12(uiState.eventTime),
+                                icon = Icons.Filled.AccessTime,
+                                tint = KuttappiColors.Warning,
+                                onClick = { showTimeDialog = true },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Group 3: 4. Alarm Details with authentic iOS Segmented Control
+            item {
+                Column {
+                    IosSectionHeader(title = if (isMl) "4. അലാറം വിശദാംശങ്ങൾ" else "4. Alarm Details")
+                    IosCard(contentPadding = 14.dp) {
+                        IosSegmentedToggle(
+                            firstLabel = if (isMl) "വേണ്ട" else "No",
+                            secondLabel = if (isMl) "അതെ" else "Yes",
+                            isSecondSelected = uiState.alarmEnabled,
+                            onSelectFirst = { viewModel.onAlarmEnabledChange(false) },
+                            onSelectSecond = { viewModel.onAlarmEnabledChange(true) }
+                        )
+
+                        AnimatedVisibility(visible = uiState.alarmEnabled) {
+                            val quickPresets = remember {
+                                ReminderPreset.presets.filter { it.minutesBefore in setOf(15L, 30L, 60L) }
+                            }
+                            Column(modifier = Modifier.padding(top = 16.dp)) {
+                                // Alarm remind heading + Custom button on the right
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                        Icon(
+                                            Icons.Filled.Alarm,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                            tint = KuttappiColors.Warning
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            if (isMl) "എപ്പോൾ ഓർമ്മിപ്പിക്കണം?" else "When should I remind you?",
+                                            style = KuttappiType.cardHeading.copy(fontSize = 14.sp)
+                                        )
+                                    }
+                                    IosPillChip(
+                                        label = uiState.customAlarmTime?.let {
+                                            if (isMl) "കസ്റ്റം (${formatTime12(it)})" else "Custom (${formatTime12(it)})"
+                                        } ?: if (isMl) "കസ്റ്റം" else "Custom",
+                                        selected = uiState.customAlarmTime != null,
+                                        onClick = { showCustomAlarmDialog = true }
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    quickPresets.forEach { preset ->
+                                        IosPillChip(
+                                            label = if (isMl) malayalamPresetLabel(preset) else englishShortPreset(preset),
+                                            selected = uiState.customAlarmTime == null && uiState.remindBefore == preset,
+                                            onClick = { viewModel.onRemindBeforeChange(preset) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(14.dp))
+                                IosHairlineDivider()
+                                Spacer(modifier = Modifier.height(14.dp))
+
+                                // Notification heading + Custom button on the right
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                        Icon(
+                                            Icons.Filled.Notifications,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                            tint = KuttappiColors.Success
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            if (isMl) "എപ്പോൾ നോട്ടിഫിക്കേഷൻ അയക്കണം?" else "When to notify?",
+                                            style = KuttappiType.cardHeading.copy(fontSize = 14.sp)
+                                        )
+                                    }
+                                    IosPillChip(
+                                        label = uiState.customNotificationTime?.let {
+                                            if (isMl) "കസ്റ്റം (${formatTime12(it)})" else "Custom (${formatTime12(it)})"
+                                        } ?: if (isMl) "കസ്റ്റം" else "Custom",
+                                        selected = uiState.customNotificationTime != null,
+                                        onClick = { showCustomNotifDialog = true }
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    quickPresets.forEach { preset ->
+                                        IosPillChip(
+                                            label = if (isMl) malayalamPresetLabel(preset) else englishShortPreset(preset),
+                                            selected = uiState.customNotificationTime == null && uiState.notificationBefore == preset,
+                                            onClick = { viewModel.onNotificationBeforeChange(preset) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 5. Crisp iOS Glass Primary CTA Button
+            item {
+                Spacer(modifier = Modifier.height(4.dp))
+                GlassButton(
+                    onClick = { viewModel.onSaveEvent() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp),
+                    enabled = !uiState.isSaving,
+                    shape = RoundedCornerShape(16.dp),
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    isAccent = true
+                ) {
+                    if (uiState.isSaving) {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    } else {
+                        Text(
+                            if (isMl) "പരിപാടി സേവ് ചെയ്യുക" else "Save Event",
+                            color = Color.White,
+                            style = KuttappiType.buttonLabel.copy(fontSize = 16.sp)
+                        )
+                    }
+                }
+            }
+        }
+        }
+    }
+}
+
+@Composable
+private fun IosInputRow(
+    icon: ImageVector,
+    iconTint: Color,
+    placeholder: String,
+    value: String,
+    onValueChange: (String) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(iconTint.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(18.dp))
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Box(modifier = Modifier.weight(1f)) {
+            if (value.isEmpty()) {
+                Text(
+                    text = placeholder,
+                    style = KuttappiType.body.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = KuttappiType.body.copy(color = MaterialTheme.colorScheme.onSurface),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+@Composable
+private fun IosDateTimePill(
+    label: String,
+    value: String,
+    icon: ImageVector,
+    tint: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .shadow(
+                elevation = 2.dp,
+                shape = RoundedCornerShape(14.dp),
+                ambientColor = Color.Black.copy(alpha = 0.06f),
+                spotColor = Color.Black.copy(alpha = 0.08f)
+            )
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(14.dp),
+        color = Color.Transparent,
+        border = glassBorder(isAccent = false, width = 0.8.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(glassGradient(MaterialTheme.colorScheme.surfaceVariant, isAccent = false))
+                .padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(tint.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(17.dp))
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Column {
+                Text(
+                    label,
+                    style = KuttappiType.metadata.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+                )
+                Text(
+                    value,
+                    style = KuttappiType.cardHeading.copy(fontSize = 14.sp),
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun IosPillChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.shadow(
+            elevation = if (selected) 5.dp else 2.dp,
+            shape = RoundedCornerShape(999.dp),
+            ambientColor = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.06f),
+            spotColor = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f) else Color.Black.copy(alpha = 0.08f)
+        ),
+        onClick = onClick,
+        shape = RoundedCornerShape(999.dp),
+        color = Color.Transparent,
+        border = glassBorder(isAccent = selected, width = 0.8.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .background(
+                    glassGradient(
+                        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                        isAccent = selected
+                    )
+                )
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                style = KuttappiType.caption.copy(
+                    color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                ),
+                textAlign = TextAlign.Center,
+                maxLines = 2
+            )
+        }
+    }
+}
+
+private fun englishShortPreset(preset: ReminderPreset): String = when (preset.minutesBefore) {
+    15L -> "15 min"
+    30L -> "30 min"
+    60L -> "1 hour"
+    else -> preset.name
+}
+
+private fun formatDatePretty(date: LocalDate): String {
+    val mon = date.month.name.take(3).lowercase().replaceFirstChar { it.uppercase() }
+    return "${date.dayOfMonth} $mon ${date.year}"
+}
+
+private fun formatTime12(time: LocalTime): String {
+    val hour12 = when {
+        time.hour == 0 -> 12
+        time.hour > 12 -> time.hour - 12
+        else -> time.hour
+    }
+    val ampm = if (time.hour >= 12) "PM" else "AM"
+    return "%d:%02d %s".format(hour12, time.minute, ampm)
+}
+
+@Composable
+private fun KuttappiTimePickerDialog(
+    initialTime: LocalTime,
+    onDismiss: () -> Unit,
+    onConfirm: (LocalTime) -> Unit
+) {
+    val isMl = LocalIsMalayalam.current
+    val state = rememberTimePickerState(
+        initialHour = initialTime.hour,
+        initialMinute = initialTime.minute,
+        is24Hour = false
+    )
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = if (isMl) "സമയം തിരഞ്ഞെടുക്കുക" else "Select Time",
+                    style = Typography.titleMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                TimePicker(
+                    state = state,
+                    layoutType = androidx.compose.material3.TimePickerLayoutType.Vertical,
+                    colors = TimePickerDefaults.colors(
+                        clockDialColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                        selectorColor = MaterialTheme.colorScheme.primary,
+                        timeSelectorSelectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        timeSelectorSelectedContentColor = MaterialTheme.colorScheme.primary,
+                        periodSelectorSelectedContainerColor = MaterialTheme.colorScheme.primary,
+                        periodSelectorSelectedContentColor = MaterialTheme.colorScheme.onPrimary
+                    )
+                )
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text(if (isMl) "റദ്ദാക്കുക" else "Cancel", style = Typography.labelLarge)
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    GlassButton(
+                        onClick = { onConfirm(LocalTime(state.hour, state.minute)) },
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            if (isMl) "ശരി" else "OK",
+                            color = Color.White,
+                            style = Typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

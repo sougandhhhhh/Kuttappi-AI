@@ -1,0 +1,124 @@
+package com.daykeeper.reminder.receiver
+
+import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.media.AudioAttributes
+import android.media.RingtoneManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import com.daykeeper.domain.model.AlarmRepeat
+import com.daykeeper.domain.repository.AlarmRepository
+import com.daykeeper.reminder.scheduler.KuttappiAlarmController
+import com.daykeeper.ui.MainActivity
+import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+@AndroidEntryPoint
+class AlarmReceiver : BroadcastReceiver() {
+
+    @Inject lateinit var alarmRepository: AlarmRepository
+    @Inject lateinit var alarmController: KuttappiAlarmController
+    @Inject lateinit var coroutineScope: CoroutineScope
+
+    companion object {
+        const val CHANNEL_ALARMS = "kuttappi_alarms"
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        val alarmId = intent.getLongExtra("alarm_id", -1L)
+        val title = intent.getStringExtra("alarm_title") ?: "Kuttappi Alarm"
+        val soundEnabled = intent.getBooleanExtra("sound_enabled", true)
+        val vibrateEnabled = intent.getBooleanExtra("vibrate_enabled", true)
+
+        showAlarmNotification(context, alarmId, title, soundEnabled, vibrateEnabled)
+
+        if (alarmId == -1L) return
+        val pendingResult = goAsync()
+        coroutineScope.launch(Dispatchers.IO) {
+            try {
+                val alarm = alarmRepository.getAlarm(alarmId) ?: return@launch
+                if (alarm.repeat != AlarmRepeat.NONE && alarm.isEnabled) {
+                    val nextMillis = alarmController.computeNextOccurrenceMillis(alarm)
+                    if (nextMillis != null) {
+                        val updated = alarm.copy(triggerAtMillis = nextMillis, updatedAtMillis = System.currentTimeMillis())
+                        alarmRepository.updateAlarm(updated)
+                        alarmController.scheduleAlarm(updated)
+                    }
+                } else {
+                    alarmRepository.setAlarmEnabled(alarmId, false)
+                }
+            } finally {
+                pendingResult.finish()
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun showAlarmNotification(
+        context: Context,
+        alarmId: Long,
+        title: String,
+        soundEnabled: Boolean,
+        vibrateEnabled: Boolean
+    ) {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                CHANNEL_ALARMS,
+                "Kuttappi Alarms",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Alarms set by Kuttappi AI or manually"
+                enableVibration(true)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                setSound(
+                    soundUri,
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                )
+            }
+            manager.createNotificationChannel(channel)
+        }
+
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pi = PendingIntent.getActivity(
+            context,
+            alarmId.toInt(),
+            openIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_ALARMS)
+            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle("Kuttappi Alarm")
+            .setContentText(title)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .setFullScreenIntent(pi, true)
+
+        if (!soundEnabled) builder.setSilent(true)
+        if (vibrateEnabled) builder.setVibrate(longArrayOf(0, 500, 300, 500, 300, 500))
+
+        val compat = NotificationManagerCompat.from(context)
+        if (compat.areNotificationsEnabled()) {
+            compat.notify(200_000 + alarmId.toInt(), builder.build())
+        }
+    }
+}
