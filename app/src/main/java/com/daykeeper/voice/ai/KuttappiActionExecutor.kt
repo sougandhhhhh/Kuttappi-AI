@@ -14,11 +14,13 @@ import com.daykeeper.domain.usecase.UpdateEventUseCase
 import com.daykeeper.reminder.scheduler.KuttappiAlarmController
 import com.daykeeper.sync.CloudSyncManager
 import kotlinx.datetime.Clock
+import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atTime
+import kotlinx.datetime.plus
 import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
 import javax.inject.Inject
@@ -40,6 +42,10 @@ data class ActionExecutionResult(
 data class PendingEventDraft(
     val action: String = "create_event",
     val targetId: Long? = null,
+    val targetIds: List<Long> = emptyList(),
+    val targetTitles: List<String> = emptyList(),
+    val targetDates: List<String> = emptyList(),
+    val deleteScope: String? = null,
     val title: String? = null,
     val description: String? = null,
     val location: String? = null,
@@ -64,9 +70,16 @@ data class PendingEventDraft(
                 incoming.action.lowercase().trim()
             else -> action
         }
+        val incomingIds = incoming.ids?.takeIf { it.isNotEmpty() } ?: targetIds
+        val incomingTitles = incoming.titles?.filter { it.isNotBlank() }?.takeIf { it.isNotEmpty() } ?: targetTitles
+        val incomingDates = incoming.dates?.filter { it.isNotBlank() }?.takeIf { it.isNotEmpty() } ?: targetDates
         return copy(
             action = nextAction,
             targetId = incoming.id ?: targetId,
+            targetIds = incomingIds,
+            targetTitles = incomingTitles,
+            targetDates = incomingDates,
+            deleteScope = incoming.delete_scope?.lowercase()?.trim()?.takeIf { it.isNotBlank() } ?: deleteScope,
             title = incoming.title?.takeIf { it.isNotBlank() } ?: title,
             description = incoming.description?.takeIf { it.isNotBlank() } ?: description,
             location = incoming.location?.takeIf { it.isNotBlank() } ?: location,
@@ -84,6 +97,10 @@ data class PendingEventDraft(
     fun toPromptSummary(): String = buildString {
         appendLine("action=$action")
         if (targetId != null) appendLine("id=$targetId")
+        if (targetIds.isNotEmpty()) appendLine("ids=${targetIds.joinToString(",")}")
+        if (targetTitles.isNotEmpty()) appendLine("titles=${targetTitles.joinToString(",")}")
+        if (targetDates.isNotEmpty()) appendLine("dates=${targetDates.joinToString(",")}")
+        if (!deleteScope.isNullOrBlank()) appendLine("delete_scope=$deleteScope")
         appendLine("title=${title ?: "MISSING"}")
         appendLine("date=${date ?: "MISSING"}")
         appendLine("time=${time ?: "MISSING"}")
@@ -100,13 +117,17 @@ data class PendingEventDraft(
     fun toAction(): KuttappiAction = KuttappiAction(
         action = action,
         id = targetId,
+        ids = targetIds.takeIf { it.isNotEmpty() },
         title = title,
+        titles = targetTitles.takeIf { it.isNotEmpty() },
         description = description,
         location = location,
         date = date,
+        dates = targetDates.takeIf { it.isNotEmpty() },
         time = time,
         end_time = endTime,
         repeat = repeat,
+        delete_scope = deleteScope,
         alarm_enabled = alarmEnabled,
         alarm_minutes_before = alarmMinutesBefore,
         notification_enabled = notificationEnabled,
@@ -137,7 +158,7 @@ class KuttappiActionExecutor @Inject constructor(
         alarms.take(15).forEach {
             sb.appendLine("ALARM id=${it.id} title=${it.title} date=${it.date} time=${"%02d:%02d".format(it.time.hour, it.time.minute)} enabled=${it.isEnabled}")
         }
-        events.take(15).forEach {
+        events.take(30).forEach {
             val dt = it.startDateTime.toLocalDateTime(zone)
             sb.appendLine("EVENT id=${it.id} title=${it.title} date=${dt.date} time=${"%02d:%02d".format(dt.hour, dt.minute)}")
         }
@@ -202,13 +223,131 @@ class KuttappiActionExecutor @Inject constructor(
             return execute(action, isMalayalam) to null
         }
 
-        // Confirmation flow for DELETE EVENT / DELETE REMINDER
+        // Confirmation flow for DELETE EVENT / DELETE REMINDER (single, multiple, or timeline)
         val isDeleteFlow = (currentDraft?.action in setOf("delete_event", "delete_reminder")) ||
             kind in setOf("delete_event", "delete_reminder")
         if (isDeleteFlow) {
             val baseDraft = currentDraft?.takeIf { it.action in setOf("delete_event", "delete_reminder") }
-                ?: PendingEventDraft(action = "delete_event", targetId = action.id)
+                ?: PendingEventDraft(
+                    action = "delete_event",
+                    targetId = action.id,
+                    targetIds = action.ids.orEmpty(),
+                    targetTitles = action.titles.orEmpty(),
+                    targetDates = action.dates.orEmpty(),
+                    deleteScope = action.delete_scope?.lowercase()?.trim()
+                )
             val merged = baseDraft.merge(action)
+            val effectiveScope = merged.deleteScope ?: when {
+                merged.targetIds.size >= 2 || merged.targetTitles.size >= 2 -> "multiple"
+                merged.targetDates.size >= 2 -> "date"
+                else -> "single"
+            }
+
+            // Timeline delete scopes: summarize ONLY the timeline, no individual event dump
+            val isTimelineScope = effectiveScope in setOf(
+                "today_remaining", "today", "tomorrow", "today_and_tomorrow", "date"
+            )
+            if (isTimelineScope) {
+                val matchedEvents = if (baseDraft.awaitingConfirmation && baseDraft.targetIds.isNotEmpty()) {
+                    val all = runCatching { eventRepository.getAllEvents() }.getOrDefault(emptyList())
+                    all.filter { it.id in baseDraft.targetIds }
+                } else {
+                    findEventsForTimeline(effectiveScope, merged)
+                }
+                if (matchedEvents.isEmpty()) {
+                    val emptyMsg = when (effectiveScope) {
+                        "today_remaining" -> if (isMalayalam) "ഇന്ന് ഇനി പരിപാടികൾ ഒന്നും ഇല്ല." else "There are no events left today."
+                        "today" -> if (isMalayalam) "ഇന്ന് പരിപാടികൾ ഒന്നും ഇല്ല." else "There are no events today."
+                        "tomorrow" -> if (isMalayalam) "നാളെ പരിപാടികൾ ഒന്നും ഇല്ല." else "There are no events tomorrow."
+                        "today_and_tomorrow" -> if (isMalayalam) "ഇന്നും നാളെയും പരിപാടികൾ ഒന്നും ഇല്ല." else "There are no events for today and tomorrow."
+                        else -> if (isMalayalam) "ആ സമയപരിധിയിൽ പരിപാടികൾ ഒന്നും ഇല്ല." else "There are no events in that timeline."
+                    }
+                    return ActionExecutionResult(
+                        success = true,
+                        spokenResponse = emptyMsg,
+                        expectsFollowUp = false,
+                        resetContext = true
+                    ) to null
+                }
+
+                val resolvedDraft = merged.copy(
+                    deleteScope = effectiveScope,
+                    targetIds = matchedEvents.map { it.id },
+                    targetTitles = matchedEvents.map { it.title }
+                )
+
+                if (baseDraft.awaitingConfirmation && (action.confirmed || userConfirmedHint)) {
+                    return deleteMultipleEvents(resolvedDraft.targetIds, effectiveScope, isMalayalam) to null
+                }
+
+                val confirmMsg = buildTimelineDeleteConfirmationPrompt(effectiveScope, resolvedDraft, isMalayalam)
+                return ActionExecutionResult(
+                    success = true,
+                    spokenResponse = confirmMsg,
+                    expectsFollowUp = true,
+                    resetContext = false
+                ) to resolvedDraft.copy(awaitingConfirmation = true)
+            }
+
+            // Multiple specific events (2+): summarize ONLY the event names
+            if (effectiveScope == "multiple" || merged.targetIds.size >= 2 || merged.targetTitles.size >= 2) {
+                val matchedEvents = if (baseDraft.awaitingConfirmation && baseDraft.targetIds.isNotEmpty()) {
+                    val all = runCatching { eventRepository.getAllEvents() }.getOrDefault(emptyList())
+                    all.filter { it.id in baseDraft.targetIds }
+                } else {
+                    findMatchingEvents(merged)
+                }
+                if (matchedEvents.isEmpty()) {
+                    return ActionExecutionResult(
+                        success = false,
+                        spokenResponse = if (isMalayalam) "ഏത് പരിപാടികളാണ് ഡിലീറ്റ് ചെയ്യേണ്ടത് എന്ന് വ്യക്തമല്ല. പേരുകൾ പറയാമോ?"
+                        else "I couldn't find those events. Could you say their names?",
+                        expectsFollowUp = true,
+                        resetContext = false,
+                        isErrorReaction = true
+                    ) to null
+                }
+                if (matchedEvents.size == 1) {
+                    val single = matchedEvents.first()
+                    val dt = single.startDateTime.toLocalDateTime(zone)
+                    val resolvedDraft = merged.copy(
+                        deleteScope = "single",
+                        targetId = single.id,
+                        targetIds = listOf(single.id),
+                        title = single.title,
+                        date = dt.date.toString(),
+                        time = "%02d:%02d".format(dt.hour, dt.minute),
+                        location = single.location
+                    )
+                    if (baseDraft.awaitingConfirmation && (action.confirmed || userConfirmedHint)) {
+                        return deleteEvent(resolvedDraft.toAction(), isMalayalam) to null
+                    }
+                    return ActionExecutionResult(
+                        success = true,
+                        spokenResponse = buildDeleteConfirmationPrompt(resolvedDraft, isMalayalam),
+                        expectsFollowUp = true,
+                        resetContext = false
+                    ) to resolvedDraft.copy(awaitingConfirmation = true)
+                }
+
+                val resolvedDraft = merged.copy(
+                    deleteScope = "multiple",
+                    targetIds = matchedEvents.map { it.id },
+                    targetTitles = matchedEvents.map { it.title }
+                )
+                if (baseDraft.awaitingConfirmation && (action.confirmed || userConfirmedHint)) {
+                    return deleteMultipleEvents(resolvedDraft.targetIds, "multiple", isMalayalam) to null
+                }
+                val confirmMsg = buildMultipleDeleteConfirmationPrompt(resolvedDraft.targetTitles, isMalayalam)
+                return ActionExecutionResult(
+                    success = true,
+                    spokenResponse = confirmMsg,
+                    expectsFollowUp = true,
+                    resetContext = false
+                ) to resolvedDraft.copy(awaitingConfirmation = true)
+            }
+
+            // Single event: summarize ONLY the time and event name
             val matched = findMatchingEvent(merged)
             if (matched == null) {
                 return ActionExecutionResult(
@@ -223,7 +362,9 @@ class KuttappiActionExecutor @Inject constructor(
 
             val dt = matched.startDateTime.toLocalDateTime(zone)
             val resolvedDraft = merged.copy(
+                deleteScope = "single",
                 targetId = matched.id,
+                targetIds = listOf(matched.id),
                 title = matched.title,
                 date = dt.date.toString(),
                 time = "%02d:%02d".format(dt.hour, dt.minute),
@@ -389,14 +530,52 @@ class KuttappiActionExecutor @Inject constructor(
         return null
     }
 
+    private suspend fun findMatchingEvents(draft: PendingEventDraft): List<Event> {
+        val all = runCatching { eventRepository.getAllEvents() }.getOrDefault(emptyList())
+        if (draft.targetIds.isNotEmpty()) {
+            val byIds = all.filter { it.id in draft.targetIds }
+            if (byIds.isNotEmpty()) return byIds
+        }
+        if (draft.targetTitles.isNotEmpty()) {
+            val lowered = draft.targetTitles.map { it.trim().lowercase() }.filter { it.isNotBlank() }
+            return all.filter { ev ->
+                val evTitle = ev.title.lowercase()
+                lowered.any { q -> evTitle.contains(q) || q.contains(evTitle) }
+            }
+        }
+        return emptyList()
+    }
+
+    private suspend fun findEventsForTimeline(scope: String, draft: PendingEventDraft): List<Event> {
+        val now = Clock.System.now()
+        val today = now.toLocalDateTime(zone).date
+        val tomorrow = today.plus(DatePeriod(days = 1))
+        val all = runCatching { eventRepository.getAllEvents() }.getOrDefault(emptyList())
+        return when (scope) {
+            "today_remaining" -> all.filter {
+                it.startDateTime.toLocalDateTime(zone).date == today && it.startDateTime >= now
+            }
+            "today" -> all.filter { it.startDateTime.toLocalDateTime(zone).date == today }
+            "tomorrow" -> all.filter { it.startDateTime.toLocalDateTime(zone).date == tomorrow }
+            "today_and_tomorrow" -> all.filter {
+                val d = it.startDateTime.toLocalDateTime(zone).date
+                d == today || d == tomorrow
+            }
+            "date" -> {
+                val requestedDates = buildSet {
+                    draft.date?.let { runCatching { LocalDate.parse(it) }.getOrNull()?.let(::add) }
+                    draft.targetDates.forEach { dStr ->
+                        runCatching { LocalDate.parse(dStr) }.getOrNull()?.let(::add)
+                    }
+                }
+                if (requestedDates.isEmpty()) emptyList()
+                else all.filter { it.startDateTime.toLocalDateTime(zone).date in requestedDates }
+            }
+            else -> emptyList()
+        }
+    }
+
     private fun buildDeleteConfirmationPrompt(draft: PendingEventDraft, isMalayalam: Boolean): String {
-        val dateText = draft.date?.let {
-            runCatching {
-                val d = LocalDate.parse(it)
-                val fullMonth = if (isMalayalam) malayalamMonthName(d.monthNumber) else englishMonthName(d.monthNumber)
-                "${d.dayOfMonth} $fullMonth ${d.year}"
-            }.getOrDefault(it)
-        }.orEmpty()
         val timeText = draft.time?.let {
             runCatching {
                 val t = LocalTime.parse(it)
@@ -407,14 +586,116 @@ class KuttappiActionExecutor @Inject constructor(
                 )
             }.getOrDefault(it)
         }.orEmpty()
-        val locPart = draft.location?.takeIf { it.isNotBlank() }?.let {
-            if (isMalayalam) ", സ്ഥലം ${cleanDisplayText(it)}" else ", at ${cleanDisplayText(it)}"
-        }.orEmpty()
         val cleanTitle = cleanDisplayText(draft.title.orEmpty())
+        // Single delete: ONLY time and event name, no other details
         return if (isMalayalam) {
-            "ശരി, ഞാൻ ആവർത്തിക്കാം: $dateText, $cleanTitle, സമയം $timeText$locPart.\nഇത് ഡിലീറ്റ് ചെയ്യട്ടെ?"
+            "ശരി, $timeText, $cleanTitle.\nഇത് ഡിലീറ്റ് ചെയ്യട്ടെ?"
         } else {
-            "Let me confirm deleting: $dateText, $cleanTitle, at $timeText$locPart.\nShould I delete this?"
+            "$timeText, $cleanTitle.\nShould I delete this?"
+        }
+    }
+
+    private fun buildMultipleDeleteConfirmationPrompt(titles: List<String>, isMalayalam: Boolean): String {
+        val joined = titles.map { cleanDisplayText(it) }.filter { it.isNotBlank() }.joinToString(", ")
+        // Two or more specific events: ONLY the event names
+        return if (isMalayalam) {
+            "$joined എന്നിവ.\nഈ പരിപാടികൾ ഡിലീറ്റ് ചെയ്യട്ടെ?"
+        } else {
+            "$joined.\nShould I delete these events?"
+        }
+    }
+
+    private fun buildTimelineDeleteConfirmationPrompt(
+        scope: String,
+        draft: PendingEventDraft,
+        isMalayalam: Boolean
+    ): String = when (scope) {
+        "today_remaining" -> if (isMalayalam) {
+            "ഇന്ന് ബാക്കിയുള്ള എല്ലാ പരിപാടികളും ഡിലീറ്റ് ചെയ്യട്ടെ?"
+        } else {
+            "Should I delete everything left today?"
+        }
+        "today" -> if (isMalayalam) {
+            "ഇന്നത്തെ എല്ലാ പരിപാടികളും ഡിലീറ്റ് ചെയ്യട്ടെ?"
+        } else {
+            "Should I delete all events for today?"
+        }
+        "tomorrow" -> if (isMalayalam) {
+            "നാളത്തെ എല്ലാ പരിപാടികളും ഡിലീറ്റ് ചെയ്യട്ടെ?"
+        } else {
+            "Should I delete all events for tomorrow?"
+        }
+        "today_and_tomorrow" -> if (isMalayalam) {
+            "ഇന്നും നാളെയുമുള്ള എല്ലാ പരിപാടികളും ഡിലീറ്റ് ചെയ്യട്ടെ?"
+        } else {
+            "Should I delete all events for today and tomorrow?"
+        }
+        else -> {
+            val dateLabels = buildList {
+                if (draft.targetDates.isNotEmpty()) {
+                    draft.targetDates.forEach { dStr -> add(formatFullDate(dStr, isMalayalam)) }
+                } else if (!draft.date.isNullOrBlank()) {
+                    add(formatFullDate(draft.date, isMalayalam))
+                }
+            }.joinToString(", ")
+            if (isMalayalam) {
+                "$dateLabels-ലെ എല്ലാ പരിപാടികളും ഡിലീറ്റ് ചെയ്യട്ടെ?"
+            } else {
+                "Should I delete all events for $dateLabels?"
+            }
+        }
+    }
+
+    private fun formatFullDate(dateStr: String, isMalayalam: Boolean): String =
+        runCatching {
+            val d = LocalDate.parse(dateStr)
+            val fullMonth = if (isMalayalam) malayalamMonthName(d.monthNumber) else englishMonthName(d.monthNumber)
+            "${d.dayOfMonth} $fullMonth"
+        }.getOrDefault(dateStr)
+
+    private suspend fun deleteMultipleEvents(
+        ids: List<Long>,
+        scope: String,
+        isMalayalam: Boolean
+    ): ActionExecutionResult {
+        val allAlarms = runCatching { alarmRepository.getAllAlarms() }.getOrDefault(emptyList())
+        var deletedCount = 0
+        for (id in ids.distinct()) {
+            val existing = eventRepository.getEvent(id) ?: continue
+            val deleted = deleteEventUseCase.execute(id)
+            if (deleted > 0) {
+                deletedCount++
+                val dt = existing.startDateTime.toLocalDateTime(zone)
+                allAlarms
+                    .filter { it.date == dt.date && it.title.equals(existing.title, ignoreCase = true) }
+                    .forEach { a ->
+                        alarmController.cancelAlarm(a.id)
+                        alarmRepository.deleteAlarm(a.id)
+                    }
+                cloudSyncManager.pushDelete(existing.title, existing.startDateTime.toEpochMilliseconds())
+            }
+        }
+        return if (deletedCount > 0) {
+            val msg = when (scope) {
+                "today_remaining" -> if (isMalayalam) "ഇന്ന് ബാക്കിയുള്ള പരിപാടികളെല്ലാം ഡിലീറ്റ് ചെയ്തു!" else "Deleted everything left today!"
+                "today" -> if (isMalayalam) "ഇന്നത്തെ പരിപാടികളെല്ലാം ഡിലീറ്റ് ചെയ്തു!" else "Deleted all events for today!"
+                "tomorrow" -> if (isMalayalam) "നാളത്തെ പരിപാടികളെല്ലാം ഡിലീറ്റ് ചെയ്തു!" else "Deleted all events for tomorrow!"
+                "today_and_tomorrow" -> if (isMalayalam) "ഇന്നും നാളെയുമുള്ള പരിപാടികളെല്ലാം ഡിലീറ്റ് ചെയ്തു!" else "Deleted all events for today and tomorrow!"
+                else -> if (isMalayalam) "$deletedCount പരിപാടികൾ വിജയകരമായി ഡിലീറ്റ് ചെയ്തു!" else "Deleted $deletedCount events!"
+            }
+            ActionExecutionResult(
+                success = true,
+                spokenResponse = msg,
+                resetContext = true,
+                isSavedConfirmation = true
+            )
+        } else {
+            ActionExecutionResult(
+                success = false,
+                spokenResponse = if (isMalayalam) "ആ പരിപാടികൾ കണ്ടെത്താനായില്ല." else "Couldn't find those events.",
+                resetContext = true,
+                isErrorReaction = true
+            )
         }
     }
 
