@@ -29,7 +29,8 @@ data class ActionExecutionResult(
     val spokenResponse: String,
     val expectsFollowUp: Boolean = false,
     val resetContext: Boolean = true,
-    val isErrorReaction: Boolean = false
+    val isErrorReaction: Boolean = false,
+    val isSavedConfirmation: Boolean = false
 )
 
 /**
@@ -519,7 +520,8 @@ class KuttappiActionExecutor @Inject constructor(
             success = true,
             spokenResponse = if (isMalayalam) "ശരി, $title അലാറം സെറ്റ് ചെയ്തു!" else "Done! Your alarm for $title is saved.",
             expectsFollowUp = false,
-            resetContext = true
+            resetContext = true,
+            isSavedConfirmation = true
         )
     }
 
@@ -715,7 +717,7 @@ class KuttappiActionExecutor @Inject constructor(
             )
             val msg = if (isMalayalam) "പരിപാടി വിജയകരമായി സേവ് ചെയ്തു!"
             else "Successfully added to events!"
-            ActionExecutionResult(true, msg, resetContext = true)
+            ActionExecutionResult(true, msg, resetContext = true, isSavedConfirmation = true)
         } catch (e: Exception) {
             ActionExecutionResult(
                 false,

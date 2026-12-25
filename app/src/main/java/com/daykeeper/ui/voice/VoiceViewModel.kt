@@ -220,7 +220,7 @@ class VoiceViewModel @Inject constructor(
                     if (!exec.isErrorReaction) {
                         conversationHistory.add(ConversationTurn("assistant", exec.spokenResponse))
                     }
-                    val isDoneSuccess = exec.success && !exec.expectsFollowUp && nextDraft == null
+                    val isDoneSuccess = exec.isSavedConfirmation
                     speakMalayalam(
                         text = exec.spokenResponse,
                         resetContext = exec.resetContext,
