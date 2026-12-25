@@ -279,8 +279,8 @@ fun UpcomingScreen(
                 ) {
                     groupedByDate.forEach { (date, dayItems) ->
                         val header = when (date) {
-                            today -> if (isMl) "ഇന്ന് • ${formatDayHeader(date)}" else "TODAY • ${formatDayHeader(date)}"
-                            tomorrow -> if (isMl) "നാളെ • ${formatDayHeader(date)}" else "TOMORROW • ${formatDayHeader(date)}"
+                            today -> if (isMl) "ഇന്ന് • ${formatShortDayDate(date)}" else "TODAY • ${formatShortDayDate(date)}"
+                            tomorrow -> if (isMl) "നാളെ • ${formatShortDayDate(date)}" else "TOMORROW • ${formatShortDayDate(date)}"
                             else -> formatDayHeader(date).uppercase()
                         }
                         item(key = date.toString()) {
@@ -476,6 +476,12 @@ private fun formatTimeLocalized(time: LocalTime, isMl: Boolean): String {
         val ampm = if (time.hour >= 12) "PM" else "AM"
         "%d:%02d %s".format(hour12, time.minute, ampm)
     }
+}
+
+private fun formatShortDayDate(date: LocalDate): String {
+    val dow = date.dayOfWeek.name.take(3).lowercase().replaceFirstChar { it.uppercase() }
+    val mon = date.month.name.take(3).lowercase().replaceFirstChar { it.uppercase() }
+    return "$dow, ${date.dayOfMonth} $mon"
 }
 
 private fun formatDayHeader(date: LocalDate): String {

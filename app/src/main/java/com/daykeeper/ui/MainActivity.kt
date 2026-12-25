@@ -464,123 +464,132 @@ fun KuttappiApp(cloudSyncManager: CloudSyncManager? = null) {
 
 @Composable
 private fun KuttappiIntroScreen(onFinished: () -> Unit) {
-    val logoScale = remember { Animatable(0.55f) }
-    val logoRotate = remember { Animatable(-8f) }
+    val logoScale = remember { Animatable(0.86f) }
     val logoAlpha = remember { Animatable(0f) }
-    val textAlpha = remember { Animatable(0f) }
-    val textOffsetY = remember { Animatable(26f) }
-    val lineProgress = remember { Animatable(0f) }
+    val titleAlpha = remember { Animatable(0f) }
+    val titleOffsetY = remember { Animatable(18f) }
+    val barProgress = remember { Animatable(0f) }
+    val exitAlpha = remember { Animatable(1f) }
+    val exitScale = remember { Animatable(1f) }
 
-    val infinite = rememberInfiniteTransition(label = "introLoop")
-    val orbitAngle by infinite.animateFloat(
+    val infinite = rememberInfiniteTransition(label = "sleekIntro")
+    val arcAngle by infinite.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(6500, easing = LinearEasing)),
-        label = "orbit"
+        animationSpec = infiniteRepeatable(tween(9000, easing = LinearEasing)),
+        label = "arcAngle"
     )
-    val ripple by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1800, easing = FastOutSlowInEasing), RepeatMode.Restart),
-        label = "ripple"
-    )
-    val dotPulse by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(750, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "dotPulse"
+    val glowPulse by infinite.animateFloat(
+        initialValue = 0.85f,
+        targetValue = 1.12f,
+        animationSpec = infiniteRepeatable(tween(2200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "glowPulse"
     )
 
     LaunchedEffect(Unit) {
-        launch { logoAlpha.animateTo(1f, tween(360, easing = FastOutSlowInEasing)) }
-        launch {
-            logoScale.animateTo(
-                1f,
-                spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow)
-            )
-        }
-        launch {
-            logoRotate.animateTo(
-                0f,
-                spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
-            )
-        }
+        launch { logoAlpha.animateTo(1f, tween(520, easing = FastOutSlowInEasing)) }
+        launch { logoScale.animateTo(1f, tween(680, easing = FastOutSlowInEasing)) }
+        delay(320)
+        launch { titleAlpha.animateTo(1f, tween(520, easing = FastOutSlowInEasing)) }
+        launch { titleOffsetY.animateTo(0f, tween(520, easing = FastOutSlowInEasing)) }
+        launch { barProgress.animateTo(1f, tween(2100, easing = FastOutSlowInEasing)) }
+        delay(2420)
+        // Smooth, understated fade & subtle lift transition into the app (~3000ms total)
+        launch { exitAlpha.animateTo(0f, tween(260, easing = FastOutSlowInEasing)) }
+        launch { exitScale.animateTo(1.03f, tween(260, easing = FastOutSlowInEasing)) }
         delay(260)
-        launch { textAlpha.animateTo(1f, tween(380, easing = FastOutSlowInEasing)) }
-        launch { textOffsetY.animateTo(0f, tween(420, easing = FastOutSlowInEasing)) }
-        delay(180)
-        launch { lineProgress.animateTo(1f, tween(520, easing = FastOutSlowInEasing)) }
-        delay(2560) // Total intro duration: 260 + 180 + 2560 = 3000ms (3 seconds)
         onFinished()
     }
 
-    // Always light, crisp airy sky-white palette
-    val bgBrush = Brush.verticalGradient(
-        colors = listOf(
-            Color(0xFFF9FBFF),
-            Color(0xFFEDF4FF),
-            Color(0xFFF6F8FC)
-        )
-    )
+    val deepInk = Color(0xFF0F1E33)
+    val mutedSlate = Color(0xFF64748B)
     val accentBlue = Color(0xFF007AFF)
-    val deepInk = Color(0xFF10243E)
-    val softCyan = Color(0xFF32ADE6)
-    val warmCoral = Color(0xFFFF7A59)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(bgBrush),
+            .alpha(exitAlpha.value)
+            .scale(exitScale.value)
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFFFFFFFF),
+                        Color(0xFFF5F8FC),
+                        Color(0xFFEDF3FA)
+                    )
+                )
+            ),
         contentAlignment = Alignment.Center
     ) {
-        // Animated geometric rings & orbiting accent dots
+        // Soft ambient radial glow & ultra-thin rotating hairline arcs
         Canvas(modifier = Modifier.fillMaxSize()) {
             val center = Offset(size.width / 2f, size.height * 0.44f)
-            val baseR = size.minDimension * 0.28f
+            val baseR = size.minDimension * 0.30f
 
-            // Expanding subtle ripple rings
+            // Whisper-soft breathing radial ambient halo
             drawCircle(
-                color = accentBlue.copy(alpha = (1f - ripple) * 0.14f),
-                radius = baseR + ripple * 135f,
-                center = center,
-                style = Stroke(width = 3f)
-            )
-            drawCircle(
-                color = softCyan.copy(alpha = 0.14f),
-                radius = baseR * 1.18f,
-                center = center,
-                style = Stroke(width = 2f)
-            )
-            drawCircle(
-                color = accentBlue.copy(alpha = 0.08f),
-                radius = baseR * 1.48f,
-                center = center,
-                style = Stroke(width = 1.5f)
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        accentBlue.copy(alpha = 0.09f),
+                        Color(0xFF5AC8FA).copy(alpha = 0.04f),
+                        Color.Transparent
+                    ),
+                    center = center,
+                    radius = baseR * 2.0f * glowPulse
+                ),
+                radius = baseR * 2.0f * glowPulse,
+                center = center
             )
 
-            // Orbiting vibrant dots
-            val rad1 = Math.toRadians(orbitAngle.toDouble())
-            val rad2 = Math.toRadians((orbitAngle + 145f).toDouble())
-            val rad3 = Math.toRadians((orbitAngle + 255f).toDouble())
+            // Crisp minimal concentric hairline circles
             drawCircle(
-                color = accentBlue,
-                radius = 9f,
-                center = Offset(center.x + cos(rad1).toFloat() * baseR * 1.18f, center.y + sin(rad1).toFloat() * baseR * 1.18f)
+                color = deepInk.copy(alpha = 0.045f),
+                radius = baseR * 1.15f,
+                center = center,
+                style = Stroke(width = 1.2f)
             )
             drawCircle(
-                color = warmCoral,
-                radius = 7f,
-                center = Offset(center.x + cos(rad2).toFloat() * baseR * 1.48f, center.y + sin(rad2).toFloat() * baseR * 1.48f)
+                color = deepInk.copy(alpha = 0.03f),
+                radius = baseR * 1.46f,
+                center = center,
+                style = Stroke(width = 1.0f)
             )
-            drawCircle(
-                color = softCyan,
-                radius = 6f,
-                center = Offset(center.x + cos(rad3).toFloat() * baseR * 1.18f, center.y + sin(rad3).toFloat() * baseR * 1.18f)
+
+            // Two subtle, slow-rotating hairline accent arcs
+            val arcRect1 = androidx.compose.ui.geometry.Rect(
+                center.x - baseR * 1.15f,
+                center.y - baseR * 1.15f,
+                center.x + baseR * 1.15f,
+                center.y + baseR * 1.15f
+            )
+            drawArc(
+                color = accentBlue.copy(alpha = 0.32f),
+                startAngle = arcAngle,
+                sweepAngle = 68f,
+                useCenter = false,
+                topLeft = arcRect1.topLeft,
+                size = arcRect1.size,
+                style = Stroke(width = 2.0f, cap = StrokeCap.Round)
+            )
+            val arcRect2 = androidx.compose.ui.geometry.Rect(
+                center.x - baseR * 1.46f,
+                center.y - baseR * 1.46f,
+                center.x + baseR * 1.46f,
+                center.y + baseR * 1.46f
+            )
+            drawArc(
+                color = accentBlue.copy(alpha = 0.16f),
+                startAngle = -arcAngle * 0.7f + 160f,
+                sweepAngle = 52f,
+                useCenter = false,
+                topLeft = arcRect2.topLeft,
+                size = arcRect2.size,
+                style = Stroke(width = 1.5f, cap = StrokeCap.Round)
             )
         }
 
         Column(
-            modifier = Modifier.offset(y = (-24).dp),
+            modifier = Modifier.offset(y = (-18).dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Image(
@@ -588,65 +597,61 @@ private fun KuttappiIntroScreen(onFinished: () -> Unit) {
                 contentDescription = "Kuttappi AI",
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
-                    .size(220.dp)
+                    .size(210.dp)
                     .scale(logoScale.value)
-                    .rotate(logoRotate.value)
                     .alpha(logoAlpha.value)
             )
 
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(26.dp))
 
-            // Unique refined Serif display typography
             Text(
-                text = "Kuttappi AI",
-                fontFamily = FontFamily.Serif,
-                fontSize = 36.sp,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 1.2.sp,
+                text = "KUTTAPPI AI",
+                fontFamily = FontFamily.SansSerif,
+                fontSize = 27.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 3.2.sp,
                 color = deepInk,
                 modifier = Modifier
-                    .offset(y = textOffsetY.value.dp)
-                    .alpha(textAlpha.value)
+                    .offset(y = titleOffsetY.value.dp)
+                    .alpha(titleAlpha.value)
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
-            // Expanding stylish accent underline bar
-            Canvas(
+            Text(
+                text = "Personal Voice Assistant",
+                fontFamily = FontFamily.SansSerif,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Normal,
+                letterSpacing = 0.9.sp,
+                color = mutedSlate,
                 modifier = Modifier
-                    .size(width = 110.dp, height = 6.dp)
-                    .alpha(textAlpha.value)
-            ) {
-                val half = (size.width * lineProgress.value) / 2f
-                val cx = size.width / 2f
-                drawLine(
-                    brush = Brush.horizontalGradient(listOf(softCyan, accentBlue, warmCoral)),
-                    start = Offset(cx - half, size.height / 2f),
-                    end = Offset(cx + half, size.height / 2f),
-                    strokeWidth = 6f,
-                    cap = StrokeCap.Round
-                )
-            }
+                    .offset(y = titleOffsetY.value.dp)
+                    .alpha(titleAlpha.value * 0.9f)
+            )
         }
 
-        // Minimal 3-dot animated loading indicator at bottom
-        Row(
+        // Sleek minimal hairline progress bar at the bottom
+        Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 52.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(bottom = 58.dp)
+                .width(120.dp)
+                .height(2.5.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(deepInk.copy(alpha = 0.08f))
         ) {
-            listOf(accentBlue, softCyan, warmCoral).forEachIndexed { i, color ->
-                val phase = ((dotPulse + i * 0.33f) % 1f)
-                val sz = (7f + phase * 4f).dp
-                Box(
-                    modifier = Modifier
-                        .size(sz)
-                        .clip(androidx.compose.foundation.shape.CircleShape)
-                        .background(color.copy(alpha = 0.45f + phase * 0.55f))
-                )
-            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(barProgress.value)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(accentBlue.copy(alpha = 0.65f), accentBlue)
+                        )
+                    )
+            )
         }
     }
 }

@@ -51,6 +51,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -392,6 +393,14 @@ private fun DayDetailsSection(
 ) {
     val zone = TimeZone.of("Asia/Kolkata")
     val isMl = LocalIsMalayalam.current
+    val nowIst = Clock.System.now().toLocalDateTime(TimeZone.of("Asia/Kolkata"))
+    // Upcoming events first (earliest -> latest), then expired events at the bottom
+    val sortedItems = items.sortedWith(
+        compareBy<CalendarItem>(
+            { it.date < nowIst.date || (it.date == nowIst.date && it.time < nowIst.time) },
+            { it.time }
+        )
+    )
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(KuttappiRadius.card),
@@ -448,12 +457,14 @@ private fun DayDetailsSection(
                 }
             } else {
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
-                    items(items, key = { "${it.type}_${it.id}" }) { item ->
-                        val accent = MaterialTheme.colorScheme.primary
+                    items(sortedItems, key = { "${it.type}_${it.id}" }) { item ->
+                        val isExpired = item.date < nowIst.date || (item.date == nowIst.date && item.time < nowIst.time)
+                        val accent = if (isExpired) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary
                         val monthShort = item.date.month.name.take(3)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .alpha(if (isExpired) 0.58f else 1f)
                                 .padding(vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -503,6 +514,22 @@ private fun DayDetailsSection(
                                             fontWeight = FontWeight.SemiBold
                                         )
                                     )
+                                    if (isExpired) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.16f))
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = if (isMl) "കഴിഞ്ഞു" else "Ended",
+                                                style = KuttappiType.metadata.copy(
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                            )
+                                        }
+                                    }
                                     if (item.hasAlarm) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Icon(Icons.Filled.Alarm, contentDescription = "Alarm set", tint = KuttappiColors.Warning, modifier = Modifier.size(14.dp))
