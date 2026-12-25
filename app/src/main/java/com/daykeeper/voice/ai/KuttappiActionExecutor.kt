@@ -720,16 +720,12 @@ class KuttappiActionExecutor @Inject constructor(
 
     private fun buildEditConfirmationPrompt(draft: PendingEventDraft, isMalayalam: Boolean): String {
         val dateText = draft.date?.let {
-            runCatching {
-                val d = LocalDate.parse(it)
-                val fullMonth = if (isMalayalam) malayalamMonthName(d.monthNumber) else englishMonthName(d.monthNumber)
-                "${d.dayOfMonth} $fullMonth ${d.year}"
-            }.getOrDefault(it)
+            runCatching { formatSpokenDateLabel(LocalDate.parse(it), isMalayalam) }.getOrDefault(it)
         }.orEmpty()
         val timeText = draft.time?.let {
             runCatching {
                 val t = LocalTime.parse(it)
-                if (isMalayalam) formatSpokenTimeMalayalam(t) else "%d:%02d %s".format(
+                if (isMalayalam) formatSpokenTimeMalayalam(t, withAtSuffix = true) else "%d:%02d %s".format(
                     when { t.hour == 0 -> 12; t.hour > 12 -> t.hour - 12; else -> t.hour },
                     t.minute,
                     if (t.hour >= 12) "PM" else "AM"
@@ -741,17 +737,18 @@ class KuttappiActionExecutor @Inject constructor(
         }.orEmpty()
         val cleanTitle = cleanDisplayText(draft.title.orEmpty())
         return if (isMalayalam) {
-            "ശരി, ഞാൻ ആവർത്തിക്കാം: $dateText, $cleanTitle, സമയം $timeText$locPart.\nഇത് അപ്‌ഡേറ്റ് ചെയ്യട്ടെ?"
+            "ശരി, ഞാൻ ആവർത്തിക്കാം: $dateText $timeText $cleanTitle ഉണ്ട്$locPart.\nഇത് അപ്‌ഡേറ്റ് ചെയ്യട്ടെ?"
         } else {
-            "Let me repeat the update: $dateText, $cleanTitle, at $timeText$locPart.\nShould I update this?"
+            "Let me repeat the update: $dateText at $timeText, $cleanTitle$locPart.\nShould I update this?"
         }
     }
 
     private fun formatLeadTime(mins: Int, isMalayalam: Boolean): String = when {
         mins <= 0 -> if (isMalayalam) "പരിപാടി സമയത്ത്" else "at event time"
+        mins == 60 -> if (isMalayalam) "ഒരു മണിക്കൂർ മുമ്പ്" else "1 hour before"
         mins % 60 == 0 -> {
             val hrs = mins / 60
-            if (isMalayalam) "$hrs മണിക്കൂർ മുമ്പ്" else "$hrs hour${if (hrs > 1) "s" else ""} before"
+            if (isMalayalam) "$hrs മണിക്കൂർ മുമ്പ്" else "$hrs hours before"
         }
         else -> if (isMalayalam) "$mins മിനിറ്റ് മുമ്പ്" else "$mins minutes before"
     }
@@ -1170,7 +1167,7 @@ class KuttappiActionExecutor @Inject constructor(
 
         val minsBefore = (action.reminder_minutes_before ?: 0).coerceAtLeast(0).toLong()
         val alarmMinsBefore = (action.alarm_minutes_before ?: action.reminder_minutes_before ?: 0).coerceAtLeast(0).toLong()
-        val includeNotif = isReminder || action.notification_enabled != false
+        val includeNotif = isReminder || action.notification_enabled == true
         val reminders = if (includeNotif) {
             val reminderTrigger = Instant.fromEpochMilliseconds(startInstant.toEpochMilliseconds() - minsBefore * 60_000L)
             listOf(

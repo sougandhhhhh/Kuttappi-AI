@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.Build
 import com.daykeeper.domain.model.Alarm
 import com.daykeeper.domain.model.AlarmRepeat
+import com.daykeeper.reminder.AlarmRingActivity
 import com.daykeeper.reminder.receiver.AlarmReceiver
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.datetime.DateTimeUnit
@@ -83,10 +84,22 @@ class KuttappiAlarmController @Inject constructor(
             )
 
         val pendingIntent = buildPendingIntent(alarm)
+        val showIntent = PendingIntent.getActivity(
+            context,
+            requestCodeFor(alarm.id) + 50_000,
+            Intent(context, AlarmRingActivity::class.java).apply {
+                putExtra("alarm_id", alarm.id)
+                putExtra("alarm_title", alarm.title)
+                putExtra("sound_enabled", alarm.soundEnabled)
+                putExtra("vibrate_enabled", alarm.vibrateEnabled)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
         return try {
             if (canScheduleExactAlarms()) {
                 alarmManager.setAlarmClock(
-                    AlarmManager.AlarmClockInfo(triggerMillis, pendingIntent),
+                    AlarmManager.AlarmClockInfo(triggerMillis, showIntent),
                     pendingIntent
                 )
                 AlarmScheduleResult(scheduled = true, exact = true, triggerAtMillis = triggerMillis)

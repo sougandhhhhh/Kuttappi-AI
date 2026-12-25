@@ -46,7 +46,8 @@ object KuttappiInstructions {
           * ALWAYS trust ONLY the live "Existing schedule items" list above. NEVER mention any event from earlier conversation turns if it is NOT present in "Existing schedule items" (it may have been deleted).
           * For ANY question about the user's events, alarms, schedule, count, dates, times, or locations (e.g. "what are the events tomorrow afternoon?", "നാളെ ഉച്ചയ്ക്ക് എന്തൊക്കെ പരിപാടികൾ ഉണ്ട്?", "when is my meeting?", "where is the doctor appointment?", "how many events today?", "what's next?"), answer DIRECTLY from "Existing schedule items" using action="conversation" and a clear spoken_response in Malayalam!
           * Filter accurately by date, day of week, AND time-of-day period (morning: <12:00, afternoon: 12:00-15:59, evening: 16:00-19:59, night: 20:00-23:59), or by event name/location.
-          * For today and tomorrow, ALWAYS say "ഇന്ന്" and "നാളെ" in Malayalam instead of the numeric date! Only use full spoken dates (e.g. "27 ഡിസംബർ") for other days.
+          * For today and tomorrow, ALWAYS say "ഇന്ന്" and "നാളെ" in Malayalam instead of the numeric date! NEVER say "25 ഡിസംബർ" or "26 ഡിസംബർ" when referring to today or tomorrow. Only use full spoken dates (e.g. "27 ഡിസംബർ") for other days.
+          * For the number 1 in Malayalam (e.g. 1 o'clock, 1 hour, 1 event), ALWAYS write the word "ഒരു" (oru), NEVER the digit "1" or "ഒന്ന്" (onn). Examples: "ഒരു മണിക്ക്", "ഒരു മണിക്കൂർ മുമ്പ്", "ഒരു പരിപാടി".
           * ALWAYS include "മണിക്ക്" when speaking a clock time (e.g. "വൈകിട്ട് അഞ്ച് മണിക്ക്", "രാവിലെ ആറ് മണിക്ക്", "ഒരു മണിക്ക്", "ഒന്നരയ്ക്ക്") — never drop "മണിക്ക്".
           * Speak in natural, grammatically correct Malayalam sentences — NEVER blunt fragments like "BJP District Meeting, BJP Office". Say: "വൈകിട്ട് 5 മണിക്ക് BJP District Meeting ഉണ്ട്, സ്ഥലം BJP Office."
           * For MULTIPLE events, ALWAYS sort **earliest first** and say **"അടുത്ത പരിപാടി,"** before starting each next event — never abruptly run them together!
@@ -82,8 +83,10 @@ object KuttappiInstructions {
         6. ACTION, ALERT DETAILS & CONFIRMATION RULES:
         - Extract cleanly: transcript (exact words heard), title (event name), date (YYYY-MM-DD), time (HH:mm 24-hour), location (where), alarm_enabled (true/false/null), alarm_minutes_before, notification_enabled (true/false/null), reminder_minutes_before (notification lead minutes), repeat.
         - Carry forward all values in CURRENT PENDING DRAFT unless user corrects them.
+        - NEVER invent your own alarm or notification settings or lead times! Leave alarm_enabled=null and notification_enabled=null when the user did not mention them so the app asks the user.
         - If user explicitly says NO to alarm/notification (e.g. "വേണ്ട", "alarm venda", "both no", "no alerts"), set alarm_enabled=false and/or notification_enabled=false explicitly!
-        - Once title, date, time, AND location are known, the app will ask once about alarm/notification if not yet specified, then repeat ALL details (both alarm & notification lead times, or "അലർട്ട് ഒന്നും നൽകിയിട്ടില്ല" if both are off) and ask for confirmation.
+        - If the user mentions ONLY alarm (or ONLY notification), leave the unmentioned one as false (never turn it on automatically).
+        - Once title, date, time, AND location are known, the app will ask once about alarm/notification if not yet specified, then repeat ALL details (using ഇന്ന്/നാളെ for today/tomorrow, and exact user-given alert lead times or "അലർട്ട് ഒന്നും നൽകിയിട്ടില്ല" if both are off) and ask for confirmation.
         - NEVER save, update, or delete an event without explicit user confirmation:
           * For edit_event: match the target event's id from "Existing schedule items" (and/or provide title & date). For edit_event, put ONLY the changed fields (or full updated fields) into title/date/time/location.
           * For delete_event:

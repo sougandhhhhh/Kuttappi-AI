@@ -51,7 +51,7 @@ class AlarmReceiver : BroadcastReceiver() {
             PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE,
             "kuttappi:alarm_wake"
         )
-        runCatching { wakeLock?.acquire(10_000L) }
+        runCatching { wakeLock?.acquire(20_000L) }
 
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         val isNormalRinger = (audioManager?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL) == AudioManager.RINGER_MODE_NORMAL
@@ -70,7 +70,15 @@ class AlarmReceiver : BroadcastReceiver() {
                     Intent.FLAG_ACTIVITY_CLEAR_TOP or
                     Intent.FLAG_ACTIVITY_SINGLE_TOP
             }
-            context.startActivity(ringIntent)
+            if (Build.VERSION.SDK_INT >= 34) {
+                val opts = android.app.ActivityOptions.makeBasic()
+                    .setPendingIntentBackgroundActivityStartMode(
+                        android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                    )
+                context.startActivity(ringIntent, opts.toBundle())
+            } else {
+                context.startActivity(ringIntent)
+            }
         }
 
         if (alarmId == -1L) return

@@ -30,7 +30,7 @@
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="#0F1E33"
+            android:textColor="@color/notif_title"
             android:textSize="16sp"
             android:textStyle="bold" />
 
@@ -45,7 +45,7 @@
                 android:id="@+id/notif_time"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:textColor="#007AFF"
+                android:textColor="@color/notif_time"
                 android:textSize="14sp"
                 android:textStyle="bold" />
 
@@ -57,7 +57,7 @@
                 android:layout_weight="1"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:textColor="#475569"
+                android:textColor="@color/notif_location"
                 android:textSize="13sp" />
         </LinearLayout>
     </LinearLayout>

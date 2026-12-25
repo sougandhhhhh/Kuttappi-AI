@@ -184,6 +184,21 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+        // On Android 14+ (API 34), full-screen alarm popups require explicit user approval
+        if (Build.VERSION.SDK_INT >= 34) {
+            val nm = getSystemService(android.app.NotificationManager::class.java)
+            val prefs = getSharedPreferences("kuttappi_perm_prefs", MODE_PRIVATE)
+            if (nm != null && !nm.canUseFullScreenIntent() && !prefs.getBoolean("asked_fsi", false)) {
+                prefs.edit().putBoolean("asked_fsi", true).apply()
+                runCatching {
+                    val intent = android.content.Intent(
+                        android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                        android.net.Uri.parse("package:$packageName")
+                    )
+                    startActivity(intent)
+                }
+            }
+        }
     }
 }
 

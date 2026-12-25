@@ -37,4 +37,9 @@
     <color name="success">#81C784</color>
     <color name="warning">#FFAB40</color>
     <color name="info">#64B5F6</color>
+
+    <!-- Notification colors (Dark Mode) -->
+    <color name="notif_title">#F8FAFC</color>
+    <color name="notif_time">#60A5FA</color>
+    <color name="notif_location">#CBD5E1</color>
 </resources>
