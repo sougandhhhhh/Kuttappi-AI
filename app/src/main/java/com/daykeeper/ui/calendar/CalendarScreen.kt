@@ -93,6 +93,9 @@ fun CalendarScreen(
     LaunchedEffect(Unit) {
         viewModel.refreshEvents()
     }
+    LaunchedEffect(isMl, uiState.allItems.size) {
+        viewModel.setLanguageMode(isMl)
+    }
 
     itemToDelete?.let { target ->
         AlertDialog(

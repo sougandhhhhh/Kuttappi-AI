@@ -49,6 +49,7 @@ data class PendingEventDraft(
     val alarmMinutesBefore: Int? = null,
     val notificationEnabled: Boolean? = null,
     val reminderMinutesBefore: Int = 0,
+    val askedForAlerts: Boolean = false,
     val awaitingConfirmation: Boolean = false
 ) {
     fun hasAllRequired(): Boolean =
@@ -87,6 +88,7 @@ data class PendingEventDraft(
         appendLine("alarm_minutes_before=${alarmMinutesBefore ?: 0}")
         appendLine("notification_enabled=${notificationEnabled ?: "not specified"}")
         appendLine("reminder_minutes_before=$reminderMinutesBefore")
+        appendLine("asked_for_alerts=$askedForAlerts")
         appendLine("awaiting_confirmation=$awaitingConfirmation")
     }.trim()
 
@@ -229,17 +231,44 @@ class KuttappiActionExecutor @Inject constructor(
                 ) to updated.copy(awaitingConfirmation = false)
             }
 
-            // All required details are present -> REPEAT everything and ask for confirmation!
+            // For events where user hasn't mentioned alarm/notification yet, ask ONCE before confirming
+            val alertsUnspecified = updated.action == "create_event" &&
+                updated.alarmEnabled == null &&
+                updated.notificationEnabled == null &&
+                !baseDraft.askedForAlerts
+            if (alertsUnspecified) {
+                return ActionExecutionResult(
+                    success = true,
+                    spokenResponse = if (isMalayalam) {
+                        "അലാറവും നോട്ടിഫിക്കേഷനും വേണോ? വേണമെങ്കിൽ എത്ര മിനിറ്റ് മുമ്പ് വേണമെന്ന് പറയാമോ?"
+                    } else {
+                        "Would you like to turn on an alarm or notification? If yes, how many minutes before?"
+                    },
+                    expectsFollowUp = true,
+                    resetContext = false
+                ) to updated.copy(askedForAlerts = true, awaitingConfirmation = false)
+            }
+
+            // All details are ready -> REPEAT everything (including exact alert summary) and ask for confirmation!
             val summary = buildConfirmationPrompt(updated, isMalayalam)
             return ActionExecutionResult(
                 success = true,
                 spokenResponse = summary,
                 expectsFollowUp = true,
                 resetContext = false
-            ) to updated.copy(awaitingConfirmation = true)
+            ) to updated.copy(askedForAlerts = true, awaitingConfirmation = true)
         }
 
         return execute(action, isMalayalam) to null
+    }
+
+    private fun formatLeadTime(mins: Int, isMalayalam: Boolean): String = when {
+        mins <= 0 -> if (isMalayalam) "പരിപാടി സമയത്ത്" else "at event time"
+        mins % 60 == 0 -> {
+            val hrs = mins / 60
+            if (isMalayalam) "$hrs മണിക്കൂർ മുമ്പ്" else "$hrs hour${if (hrs > 1) "s" else ""} before"
+        }
+        else -> if (isMalayalam) "$mins മിനിറ്റ് മുമ്പ്" else "$mins minutes before"
     }
 
     private fun buildConfirmationPrompt(draft: PendingEventDraft, isMalayalam: Boolean): String {
@@ -265,31 +294,52 @@ class KuttappiActionExecutor @Inject constructor(
         }.orEmpty()
 
         val locPart = draft.location?.takeIf { it.isNotBlank() }?.let {
-            if (isMalayalam) ", സ്ഥലം $it" else ", at $it"
+            if (isMalayalam) ", സ്ഥലം ${cleanDisplayText(it)}" else ", at ${cleanDisplayText(it)}"
         }.orEmpty()
 
-        val alarmPart = if (draft.action == "create_alarm" || draft.alarmEnabled == true) {
-            val mins = draft.alarmMinutesBefore ?: draft.reminderMinutesBefore
-            if (isMalayalam) {
-                if (mins > 0) ", അലാറം $mins മിനിറ്റ് മുമ്പ്" else ", അലാറം ഓൺ"
-            } else {
-                if (mins > 0) ", alarm $mins min before" else ", with alarm"
-            }
-        } else ""
+        val hasAlarm = draft.action == "create_alarm" || draft.alarmEnabled == true
+        val hasNotif = draft.action == "create_reminder" || draft.notificationEnabled == true
+        val alarmMins = draft.alarmMinutesBefore ?: draft.reminderMinutesBefore
+        val notifMins = draft.reminderMinutesBefore
 
-        val notifPart = if (draft.action == "create_reminder" || draft.notificationEnabled == true) {
-            val mins = draft.reminderMinutesBefore
-            if (isMalayalam) {
-                if (mins > 0) ", നോട്ടിഫിക്കേഷൻ $mins മിനിറ്റ് മുമ്പ്" else ", നോട്ടിഫിക്കേഷൻ ഓൺ"
+        val alertSummary = when {
+            hasAlarm && hasNotif -> if (isMalayalam) {
+                ", അലാറം ${formatLeadTime(alarmMins, true)}, നോട്ടിഫിക്കേഷൻ ${formatLeadTime(notifMins, true)}"
             } else {
-                if (mins > 0) ", notification $mins min before" else ", with notification"
+                ", alarm ${formatLeadTime(alarmMins, false)} and notification ${formatLeadTime(notifMins, false)}"
             }
-        } else ""
+            hasAlarm -> if (isMalayalam) {
+                ", അലാറം ${formatLeadTime(alarmMins, true)}"
+            } else {
+                ", alarm ${formatLeadTime(alarmMins, false)}"
+            }
+            hasNotif -> if (isMalayalam) {
+                ", നോട്ടിഫിക്കേഷൻ ${formatLeadTime(notifMins, true)}"
+            } else {
+                ", notification ${formatLeadTime(notifMins, false)}"
+            }
+            else -> if (isMalayalam) ", അലർട്ട് ഒന്നും നൽകിയിട്ടില്ല" else ", no alert details given"
+        }
 
+        val cleanTitle = cleanDisplayText(draft.title.orEmpty())
         return if (isMalayalam) {
-            "ശരി, ഞാൻ ആവർത്തിക്കാം: ${draft.title}, തീയതി $dateText, സമയം $timeText$locPart$alarmPart$notifPart. ഇത് സേവ് ചെയ്യട്ടെ?"
+            "ശരി, ഞാൻ ആവർത്തിക്കാം: $cleanTitle, തീയതി $dateText, സമയം $timeText$locPart$alertSummary. ഇത് സേവ് ചെയ്യട്ടെ?"
         } else {
-            "Got it. Let me repeat: ${draft.title} on $dateText at $timeText$locPart$alarmPart$notifPart. Should I save this?"
+            "Got it. Let me repeat: $cleanTitle on $dateText at $timeText$locPart$alertSummary. Should I save this?"
+        }
+    }
+
+    private fun cleanDisplayText(text: String): String {
+        val trimmed = text.trim().replace(Regex("\\s+"), " ")
+        if (trimmed.isEmpty()) return trimmed
+        // Apply nice Title Case only to ASCII/English segments while keeping short acronyms (e.g. BJP) uppercase
+        return trimmed.split(" ").joinToString(" ") { word ->
+            val allAscii = word.all { it.code < 128 }
+            when {
+                !allAscii -> word
+                word.length in 2..4 && word == word.uppercase() && word.all { it.isLetter() } -> word
+                else -> word.lowercase().replaceFirstChar { it.uppercase() }
+            }
         }
     }
 
@@ -521,9 +571,11 @@ class KuttappiActionExecutor @Inject constructor(
         val endInstant = action.end_time?.let {
             runCatching { date.atTime(LocalTime.parse(it)).toInstant(zone) }.getOrNull()
         }
-        val title = action.title?.takeIf { it.isNotBlank() }
-            ?: if (isMalayalam) (if (isReminder) "ഓർമ്മപ്പെടുത്തൽ" else "പരിപാടി")
-            else (if (isReminder) "Reminder" else "Event")
+        val title = cleanDisplayText(
+            action.title?.takeIf { it.isNotBlank() }
+                ?: if (isMalayalam) (if (isReminder) "ഓർമ്മപ്പെടുത്തൽ" else "പരിപാടി")
+                else (if (isReminder) "Reminder" else "Event")
+        )
 
         val repeatRule = when (action.repeat?.lowercase()) {
             "daily" -> RepeatRule.Daily()
@@ -564,7 +616,7 @@ class KuttappiActionExecutor @Inject constructor(
             description = descParts.joinToString(" • "),
             startDateTime = startInstant,
             endDateTime = endInstant,
-            location = action.location.orEmpty(),
+            location = cleanDisplayText(action.location.orEmpty()),
             categoryId = if (isReminder) 2L else 1L,
             repeatRule = repeatRule
         )

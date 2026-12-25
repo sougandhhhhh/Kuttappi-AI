@@ -119,8 +119,8 @@ class EventFormViewModel @Inject constructor(
 
     fun onSaveEvent() {
         val state = _uiState.value
-        val name = state.eventName.trim()
-        val loc = state.location.trim()
+        val name = cleanEventText(state.eventName)
+        val loc = cleanEventText(state.location)
         if (name.isEmpty()) {
             _uiState.update { it.copy(validationError = "Please enter the event name / ദയവായി പരിപാടിയുടെ പേര് നൽകുക") }
             return
@@ -263,6 +263,19 @@ data class EventFormUiState(
     val saveSuccess: Boolean = false,
     val validationError: String? = null
 )
+
+private fun cleanEventText(text: String): String {
+    val trimmed = text.trim().replace(Regex("\\s+"), " ")
+    if (trimmed.isEmpty()) return trimmed
+    return trimmed.split(" ").joinToString(" ") { word ->
+        val allAscii = word.all { it.code < 128 }
+        when {
+            !allAscii -> word
+            word.length in 2..4 && word == word.uppercase() && word.all { it.isLetter() } -> word
+            else -> word.lowercase().replaceFirstChar { it.uppercase() }
+        }
+    }
+}
 
 private fun formatClock12(time: LocalTime): String {
     val hour12 = when {

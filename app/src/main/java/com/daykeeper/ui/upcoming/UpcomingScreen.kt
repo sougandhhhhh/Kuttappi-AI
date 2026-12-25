@@ -96,6 +96,9 @@ fun UpcomingScreen(
     LaunchedEffect(Unit) {
         viewModel.refresh()
     }
+    LaunchedEffect(isMl, uiState.items.size) {
+        viewModel.setLanguageMode(isMl)
+    }
 
     itemToDelete?.let { target ->
         AlertDialog(
@@ -268,11 +271,11 @@ fun UpcomingScreen(
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
-                        start = KuttappiSpacing.lg,
-                        end = KuttappiSpacing.lg,
+                        start = 10.dp,
+                        end = 10.dp,
                         bottom = KuttappiSpacing.section
                     ),
-                    verticalArrangement = Arrangement.spacedBy(KuttappiSpacing.md)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     groupedByDate.forEach { (date, dayItems) ->
                         val header = when (date) {
@@ -326,32 +329,34 @@ private fun UpcomingRow(
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val isMl = LocalIsMalayalam.current
     val accent = KuttappiColors.Info
-    val timeLabel = formatTime12(item.time)
+    val timeLabel = formatTimeLocalized(item.time, isMl)
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = KuttappiSpacing.lg, vertical = KuttappiSpacing.md),
+            .padding(horizontal = 14.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .size(34.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .size(38.dp)
+                .clip(RoundedCornerShape(11.dp))
                 .background(accent.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center
         ) {
-            Icon(Icons.Filled.Event, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+            Icon(Icons.Filled.Event, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
         }
-        Spacer(modifier = Modifier.width(KuttappiSpacing.md))
-        Column(modifier = Modifier.weight(1f)) {
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = item.title,
                     style = KuttappiType.cardHeading.copy(
                         color = MaterialTheme.colorScheme.onSurface
-                    )
+                    ),
+                    maxLines = 2
                 )
                 if (item.hasAlarm) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -368,27 +373,32 @@ private fun UpcomingRow(
             }
             Text(
                 text = timeLabel,
-                style = KuttappiType.secondary.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+                style = KuttappiType.body.copy(
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Medium
+                )
             )
             if (item.location.isNotBlank()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         Icons.Filled.LocationOn,
                         contentDescription = null,
-                        modifier = Modifier.size(13.dp),
+                        modifier = Modifier.size(15.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Spacer(modifier = Modifier.width(3.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = item.location,
-                        style = KuttappiType.caption.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        style = KuttappiType.secondary.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
+                        maxLines = 2
                     )
                 }
             }
         }
+        Spacer(modifier = Modifier.width(6.dp))
         GlassIconButton(
             onClick = onEdit,
-            size = 40.dp,
+            size = 38.dp,
             containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
             isAccent = false
         ) {
@@ -396,13 +406,13 @@ private fun UpcomingRow(
                 Icons.Filled.Edit,
                 contentDescription = "Edit",
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(19.dp)
             )
         }
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(6.dp))
         GlassIconButton(
             onClick = onDelete,
-            size = 42.dp,
+            size = 38.dp,
             containerColor = KuttappiColors.Error.copy(alpha = 0.14f),
             isAccent = false
         ) {
@@ -410,9 +420,29 @@ private fun UpcomingRow(
                 Icons.Filled.DeleteOutline,
                 contentDescription = "Delete",
                 tint = KuttappiColors.Error,
-                modifier = Modifier.size(23.dp)
+                modifier = Modifier.size(21.dp)
             )
         }
+    }
+}
+
+private fun formatTimeLocalized(time: LocalTime, isMl: Boolean): String {
+    val hour12 = when {
+        time.hour == 0 -> 12
+        time.hour > 12 -> time.hour - 12
+        else -> time.hour
+    }
+    return if (isMl) {
+        val period = when {
+            time.hour < 12 -> "രാവിലെ"
+            time.hour < 16 -> "ഉച്ചയ്ക്ക്"
+            time.hour < 20 -> "വൈകിട്ട്"
+            else -> "രാത്രി"
+        }
+        "$period %d:%02d".format(hour12, time.minute)
+    } else {
+        val ampm = if (time.hour >= 12) "PM" else "AM"
+        "%d:%02d %s".format(hour12, time.minute, ampm)
     }
 }
 

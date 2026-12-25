@@ -11,6 +11,7 @@ import com.daykeeper.domain.usecase.CompleteEventUseCase
 import com.daykeeper.domain.usecase.DeleteEventUseCase
 import com.daykeeper.reminder.scheduler.KuttappiAlarmController
 import com.daykeeper.sync.CloudSyncManager
+import com.daykeeper.voice.ai.GroqClient
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -57,8 +58,27 @@ class CalendarViewModel @Inject constructor(
     private val completeEventUseCase: CompleteEventUseCase,
     private val deleteEventUseCase: DeleteEventUseCase,
     private val alarmController: KuttappiAlarmController,
-    private val cloudSyncManager: CloudSyncManager
+    private val cloudSyncManager: CloudSyncManager,
+    private val groqClient: GroqClient
 ) : ViewModel() {
+
+    private var currentIsMl: Boolean = false
+    private var translations: Map<String, String> = emptyMap()
+
+    fun setLanguageMode(isMl: Boolean) {
+        if (currentIsMl == isMl && translations.isNotEmpty()) return
+        currentIsMl = isMl
+        translateDisplayedItems()
+    }
+
+    private fun translateDisplayedItems() {
+        val rawTexts = allEvents.flatMap { listOf(it.title, it.location) }.filter { it.isNotBlank() }.distinct()
+        if (rawTexts.isEmpty()) return
+        viewModelScope.launch {
+            translations = groqClient.translateBatch(rawTexts, toMalayalam = currentIsMl)
+            rebuildItems()
+        }
+    }
 
     private val _uiState = MutableStateFlow(CalendarUiState())
     val uiState: StateFlow<CalendarUiState> = _uiState
@@ -104,9 +124,9 @@ class CalendarViewModel @Inject constructor(
                 CalendarItem(
                     id = event.id,
                     type = if (isReminder) CalendarItemType.REMINDER else CalendarItemType.EVENT,
-                    title = event.title,
+                    title = translations[event.title] ?: event.title,
                     subtitle = desc,
-                    location = event.location,
+                    location = translations[event.location] ?: event.location,
                     date = dt.date,
                     time = dt.time,
                     isCompleted = event.status == EventStatus.Completed,

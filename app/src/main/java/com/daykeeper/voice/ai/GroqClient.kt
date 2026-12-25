@@ -222,18 +222,32 @@ class GroqClient @Inject constructor() {
 
             4. DATE, TIME & MALAYALAM FRACTION SLANG (Asia/Kolkata):
             - Calculate dates dynamically from $currentDateTimeIso (ഇന്ന്, നാളെ, മറ്റന്നാൾ, ഈ വരുന്ന തിങ്കളാഴ്ച, അടുത്ത ആഴ്ച, മാസം അവസാനം, etc.). Never invent missing date/time or silently schedule in the past.
-            - Time of day: രാവിലെ/കാലത്ത് = AM, ഉച്ചയ്ക്ക്/ഉച്ച കഴിഞ്ഞ്/വൈകിട്ട്/വൈകുന്നേരം/രാത്രി = PM.
+            - Time of day (CRITICAL):
+              * raavile / രാവിലെ / കാലത്ത് = morning (AM).
+              * uchak / ഉച്ചയ്ക്ക് / ഉച്ച കഴിഞ്ഞ് = afternoon (PM, 12:00-15:59).
+              * vaikeet / vaikuneram / വൈകിട്ട് / വൈകുന്നേരം = evening (PM, 16:00-19:59).
+              * raathri / രാത്രി = night (PM, 20:00-23:59).
             - Fractions (CRITICAL):
-              * അര / ara = :30 ("12 അര" / "പന്ത്രണ്ടര" = 12:30, ഒന്നര=1:30, രണ്ടര=2:30, മൂന്നര=3:30, നാലര=4:30, അഞ്ചര=5:30, ആറര=6:30, ഏഴര=7:30, എട്ടര=8:30, ഒമ്പതര=9:30, പത്തര=10:30, പതിനൊന്നര=11:30).
+              * അര / ara / onnara = :30 ("12 അര" / "പന്ത്രണ്ടര" = 12:30, ഒന്നര/onnara = 01:30 or 13:30 with uchak, രണ്ടര=2:30, മൂന്നര=3:30, നാലര=4:30, അഞ്ചര=5:30, ആറര=6:30, ഏഴര=7:30, എട്ടര=8:30, ഒമ്പതര=9:30, പത്തര=10:30, പതിനൊന്നര=11:30).
               * കാൽ / kaal = :15 ("6 കാൽ" / "ആറേ കാൽ" = 06:15/18:15, "12 കാൽ" / "പന്ത്രണ്ടേ കാൽ" = 12:15, ഒന്നേ കാൽ = 01:15/13:15).
               * മുക്കാൽ / mukkaal = :45 ("6 മുക്കാൽ" / "ആറേ മുക്കാൽ" = 06:45/18:45, "12 മുക്കാൽ" / "പന്ത്രണ്ടേ മുക്കാൽ" = 12:45, ഒമ്പതേ മുക്കാൽ = 09:45/21:45).
+            - Example:
+              "naale uchak onnara maniku oru meeting und bjp office il vechitu"
+              -> action="create_event", title="Meeting", date=tomorrow, time="13:30", location="BJP Office".
             - Lead times: അരമണിക്കൂർ മുമ്പ്=30, കാൽമണിക്കൂർ മുമ്പ്=15, ഒരു മണിക്കൂർ മുമ്പ്=60, പത്ത് മിനിറ്റ് മുമ്പ്=10, ഇരുപത് മിനിറ്റ് മുമ്പ്=20.
 
-            5. ACTION & CONFIRMATION RULES:
-            - Extract cleanly: title (event name), date (YYYY-MM-DD), time (HH:mm 24-hour), location (where), alarm_enabled, alarm_minutes_before, notification_enabled, reminder_minutes_before (notification lead minutes), repeat.
+            5. CLEAN GRAMMAR, SPELLING & CAPITALIZATION:
+            - Save title and location with clean, accurate spelling and natural grammar.
+            - For English words/names, ALWAYS use clean Title Case & proper acronyms (e.g. "Meeting", "Doctor Appointment", "BJP Office", "Malabar Palace", "Ernakulam").
+            - Never save broken phonetic fragments or slang suffixes like "il vechitu" inside the location name.
+
+            6. ACTION, ALERT DETAILS & CONFIRMATION RULES:
+            - Extract cleanly: title (event name), date (YYYY-MM-DD), time (HH:mm 24-hour), location (where), alarm_enabled (true/false/null), alarm_minutes_before, notification_enabled (true/false/null), reminder_minutes_before (notification lead minutes), repeat.
             - Carry forward all values in CURRENT PENDING DRAFT unless user corrects them.
-            - Once all required details are known:
-              * If NOT yet confirmed (first time complete or user just changed a detail): set needs_clarification=false, confirmed=false (app will repeat ALL details including alarm & notification lead times and ask to confirm).
+            - If user explicitly says NO to alarm/notification (e.g. "വേണ്ട", "alarm venda", "both no", "no alerts"), set alarm_enabled=false and/or notification_enabled=false explicitly!
+            - Once title, date, time, AND location are known, the app will ask once about alarm/notification if not yet specified, then repeat ALL details (both alarm & notification lead times, or "അലർട്ട് ഒന്നും നൽകിയിട്ടില്ല" if both are off) and ask for confirmation.
+            - NEVER save an event without explicit user confirmation:
+              * If NOT yet confirmed: set needs_clarification=false, confirmed=false.
               * If awaiting_confirmation=true AND user confirms (അതെ, ശരി, സേവ് ചെയ്യൂ, അത് തന്നെ, ആകാം, yes, ok, confirm, save): set confirmed=true, needs_clarification=false.
               * If user cancels (വേണ്ട, റദ്ദാക്കൂ, no, cancel, stop): set action="cancel", confirmed=false, needs_clarification=false.
             - NEVER invent new actions, NEVER execute arbitrary commands, NEVER claim an action succeeded before the app runs it.
@@ -283,6 +297,82 @@ class GroqClient @Inject constructor() {
 
         // Retry with fast verified fallback model
         return@withContext callChat(fallbackChatModel, messages, isMalayalam)
+    }
+
+    private val translationCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /**
+     * Translates short event titles/locations between English and Malayalam with clean grammar/capitalization.
+     * Results are cached in memory so toggling language mode is instant after the first lookup.
+     */
+    suspend fun translateBatch(
+        texts: List<String>,
+        toMalayalam: Boolean
+    ): Map<String, String> = withContext(Dispatchers.IO) {
+        val prefix = if (toMalayalam) "ml:" else "en:"
+        val unique = texts.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        if (unique.isEmpty()) return@withContext emptyMap()
+
+        val result = mutableMapOf<String, String>()
+        val missing = mutableListOf<String>()
+        for (t in unique) {
+            val cached = translationCache[prefix + t]
+            if (cached != null) result[t] = cached else missing.add(t)
+        }
+        if (missing.isEmpty() || !hasApiKey()) return@withContext result
+
+        val target = if (toMalayalam) "natural Malayalam script" else "clean Title Case English with proper spelling & acronyms"
+        val messages = buildJsonArray {
+            add(buildJsonObject {
+                put("role", JsonPrimitive("system"))
+                put(
+                    "content",
+                    JsonPrimitive(
+                        "Translate each input string into $target. Keep proper place names accurate. " +
+                            "Return ONLY a JSON object mapping each exact original string key to its translated string value."
+                    )
+                )
+            })
+            add(buildJsonObject {
+                put("role", JsonPrimitive("user"))
+                put("content", JsonPrimitive(buildJsonArray { missing.forEach { add(JsonPrimitive(it)) } }.toString()))
+            })
+        }
+
+        val payload = buildJsonObject {
+            put("model", JsonPrimitive(fallbackChatModel))
+            put("temperature", JsonPrimitive(0.1))
+            put("response_format", buildJsonObject { put("type", JsonPrimitive("json_object")) })
+            put("messages", messages)
+        }
+
+        val req = Request.Builder()
+            .url("https://api.groq.com/openai/v1/chat/completions")
+            .header("Authorization", "Bearer ${BuildConfig.GROQ_API_KEY}")
+            .header("Content-Type", "application/json")
+            .post(payload.toString().toRequestBody("application/json".toMediaType()))
+            .build()
+
+        runCatching {
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching
+                val raw = resp.body?.string() ?: return@runCatching
+                val content = json.parseToJsonElement(raw)
+                    .jsonObject["choices"]?.jsonArray?.firstOrNull()
+                    ?.jsonObject?.get("message")
+                    ?.jsonObject?.get("content")
+                    ?.jsonPrimitive?.contentOrNull?.trim()
+                    ?: return@runCatching
+                val clean = content.removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+                val obj = json.parseToJsonElement(clean).jsonObject
+                obj.forEach { (k, v) ->
+                    val translated = v.jsonPrimitive.contentOrNull?.takeIf { it.isNotBlank() } ?: return@forEach
+                    translationCache[prefix + k] = translated
+                    result[k] = translated
+                }
+            }
+        }
+        return@withContext result
     }
 
     private fun callChat(
