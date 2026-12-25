@@ -43,7 +43,7 @@ class KuttappiCoreTest {
     }
 
     @Test
-    fun groqActionJsonSchemaDecodesClarificationAndCreateAlarm() {
+    fun geminiActionJsonSchemaDecodesClarificationAndCreateAlarm() {
         val raw = """
             {
               "action": "create_alarm",
@@ -64,7 +64,7 @@ class KuttappiCoreTest {
     }
 
     @Test
-    fun groqActionJsonHandlesAmbiguousTimeClarification() {
+    fun geminiActionJsonHandlesAmbiguousTimeClarification() {
         val raw = """
             {
               "action": "create_alarm",

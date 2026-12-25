@@ -7,7 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.daykeeper.util.PreferencesManager
 import com.daykeeper.voice.ai.AiResult
 import com.daykeeper.voice.ai.ConversationTurn
-import com.daykeeper.voice.ai.GroqClient
+import com.daykeeper.voice.ai.GeminiClient
 import com.daykeeper.voice.ai.KuttappiActionExecutor
 import com.daykeeper.voice.ai.PendingEventDraft
 import com.daykeeper.voice.audio.AudioRecorder
@@ -51,7 +51,7 @@ data class VoiceUiState(
 class VoiceViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val audioRecorder: AudioRecorder,
-    private val groqClient: GroqClient,
+    private val geminiClient: GeminiClient,
     private val actionExecutor: KuttappiActionExecutor,
     private val voiceOutput: VoiceOutputEngine,
     private val preferencesManager: PreferencesManager
@@ -101,7 +101,7 @@ class VoiceViewModel @Inject constructor(
         _uiState.update {
             it.copy(
                 hasRecordPermission = hasMic,
-                hasApiKey = groqClient.hasApiKey(),
+                hasApiKey = geminiClient.hasApiKey(),
                 isMalayalamTtsAvailable = voiceOutput.isMalayalamAvailable
             )
         }
@@ -115,7 +115,7 @@ class VoiceViewModel @Inject constructor(
     fun onHoldStart() {
         refreshEnvironmentStatus()
         if (!_uiState.value.hasApiKey) {
-            showError("Groq API key not configured in local.properties")
+            showError("Gemini API key not configured in local.properties")
             return
         }
         if (_uiState.value.assistantState == AssistantState.PROCESSING) {
@@ -176,54 +176,38 @@ class VoiceViewModel @Inject constructor(
             )
         }
         try {
-            // Force Malayalam transcription (whisper-large-v3 + language=ml) so Malayalam speech
-            // is accurately recognized in both English and Malayalam UI modes.
-            val transcriptResult = groqClient.transcribeAudio(wavFile, isMalayalam = true)
-            val transcript = when (transcriptResult) {
-                is AiResult.Failure -> {
-                    if (transcriptResult.isConfigError) {
-                        showError(transcriptResult.userMessage)
-                    } else {
-                        speakMalayalam(
-                            text = "മനസ്സിലായില്ല, ഒന്നുകൂടി പറയാമോ?",
-                            resetContext = false,
-                            isErrorReaction = true,
-                            displayHint = "മനസ്സിലായില്ല, ഒന്നുകൂടി പറയാമോ?"
-                        )
-                    }
-                    return
-                }
-                is AiResult.Success -> transcriptResult.data
-            }
-
             val now = Clock.System.now().toLocalDateTime(zone)
             val scheduleSummary = runCatching { actionExecutor.buildScheduleSummary() }.getOrNull()
             val draftSummary = pendingDraft?.toPromptSummary()
-            val lower = transcript.lowercase()
-            val userConfirmedHint = confirmKeywords.any { lower.contains(it) }
 
-            // Always reply in Malayalam in BOTH English and Malayalam UI modes
-            val llmResult = groqClient.understandCommand(
-                userText = transcript,
+            // Single-step native multimodal Gemini audio understanding with 3-level automatic failover
+            val llmResult = geminiClient.understandAudioCommand(
+                wavFile = wavFile,
                 history = conversationHistory.toList(),
                 currentDateTimeIso = now.toString(),
                 currentDayOfWeek = now.dayOfWeek.name,
-                isMalayalam = true,
                 pendingDraftSummary = draftSummary,
                 scheduleSummary = scheduleSummary
             )
 
             when (llmResult) {
                 is AiResult.Failure -> {
-                    speakMalayalam(
-                        text = "മനസ്സിലായില്ല, ഒന്നുകൂടി പറയാമോ?",
-                        resetContext = false,
-                        isErrorReaction = true,
-                        displayHint = "മനസ്സിലായില്ല, ഒന്നുകൂടി പറയാമോ?"
-                    )
+                    if (llmResult.isConfigError) {
+                        showError(llmResult.userMessage)
+                    } else {
+                        speakMalayalam(
+                            text = llmResult.userMessage,
+                            resetContext = false,
+                            isErrorReaction = true,
+                            displayHint = llmResult.userMessage
+                        )
+                    }
                 }
                 is AiResult.Success -> {
-                    if (!actionExecutor.isUnclear(llmResult.data)) {
+                    val transcript = llmResult.data.transcript.orEmpty()
+                    val lower = transcript.lowercase()
+                    val userConfirmedHint = confirmKeywords.any { lower.contains(it) }
+                    if (!actionExecutor.isUnclear(llmResult.data) && transcript.isNotBlank()) {
                         conversationHistory.add(ConversationTurn("user", transcript))
                     }
                     val (exec, nextDraft) = actionExecutor.executeWithDraft(

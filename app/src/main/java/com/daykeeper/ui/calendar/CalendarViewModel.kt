@@ -11,7 +11,7 @@ import com.daykeeper.domain.usecase.CompleteEventUseCase
 import com.daykeeper.domain.usecase.DeleteEventUseCase
 import com.daykeeper.reminder.scheduler.KuttappiAlarmController
 import com.daykeeper.sync.CloudSyncManager
-import com.daykeeper.voice.ai.GroqClient
+import com.daykeeper.voice.ai.GeminiClient
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -59,7 +59,7 @@ class CalendarViewModel @Inject constructor(
     private val deleteEventUseCase: DeleteEventUseCase,
     private val alarmController: KuttappiAlarmController,
     private val cloudSyncManager: CloudSyncManager,
-    private val groqClient: GroqClient
+    private val geminiClient: GeminiClient
 ) : ViewModel() {
 
     private var currentIsMl: Boolean = false
@@ -75,7 +75,7 @@ class CalendarViewModel @Inject constructor(
         val rawTexts = allEvents.flatMap { listOf(it.title, it.location) }.filter { it.isNotBlank() }.distinct()
         if (rawTexts.isEmpty()) return
         viewModelScope.launch {
-            translations = groqClient.translateBatch(rawTexts, toMalayalam = currentIsMl)
+            translations = geminiClient.translateBatch(rawTexts, toMalayalam = currentIsMl)
             rebuildItems()
         }
     }

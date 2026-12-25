@@ -1,4 +1,5 @@
-# Copy this file to local.properties and fill in your local paths and keys.
-# Do NOT commit local.properties to version control.
-sdk.dir=C\:\\Users\\YOUR_USER\\AppData\\Local\\Android\\Sdk
-groq.api.key=YOUR_GROQ_API_KEY_HERE
+# Local development configuration — NEVER commit local.properties to Git
+sdk.dir=YOUR_ANDROID_SDK_PATH
+gemini.api.key=YOUR_GEMINI_API_KEY
+kuttappi.sync.url=YOUR_NEON_SYNC_URL
+kuttappi.sync.token=YOUR_NEON_SYNC_TOKEN
