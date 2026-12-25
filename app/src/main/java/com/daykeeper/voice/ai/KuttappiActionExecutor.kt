@@ -151,6 +151,20 @@ class KuttappiActionExecutor @Inject constructor(
     ): Pair<ActionExecutionResult, PendingEventDraft?> {
         val kind = action.action.lowercase().trim()
 
+        // Greetings, "how are you", "what is your name" -> reply naturally without asking for event fields
+        if (kind == "conversation") {
+            return ActionExecutionResult(
+                success = true,
+                spokenResponse = action.spoken_response?.takeIf { it.isNotBlank() }
+                    ?: if (isMalayalam) "ഹലോ! ഞാൻ കുട്ടാപ്പി AI ആണ്. എന്ത് സഹായമാണ് വേണ്ടത്?"
+                    else "Hi! I am Kuttappi AI. How can I help you?",
+                expectsFollowUp = false,
+                resetContext = false,
+                isErrorReaction = false,
+                isSavedConfirmation = false
+            ) to currentDraft
+        }
+
         // Didn't understand -> show ERROR apology reaction and ask to repeat
         if (kind == "unclear") {
             return ActionExecutionResult(

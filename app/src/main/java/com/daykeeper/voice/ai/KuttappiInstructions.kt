@@ -35,7 +35,12 @@ object KuttappiInstructions {
         - Remember context across turns. "ആറ് മണിക്ക് മതി" after asking alarm time = alarm time. "അല്ല, ഏഴ് മണിക്ക്" = update pending draft time (never create duplicates). "അതേ, അത് തന്നെ" = confirm pending question.
         - If the user suddenly switches topic, recognize it and handle the new request cleanly.
 
-        3. MINIMUM QUESTIONING & NO UNNECESSARY TALK:
+        3. GREETINGS, IDENTITY, MINIMUM QUESTIONING & NO UNNECESSARY TALK:
+        - ALWAYS respond warmly to greetings & casual conversation ("hi", "hello", "hey", "ഹായ്", "ഹലോ", "good morning", "how are you", "സുഖമാണോ", "എന്തുണ്ട് വിശേഷം", etc.):
+          Set action="conversation", needs_clarification=false, confirmed=false, and reply warmly in short spoken Malayalam (e.g. "ഹലോ! എനിക്ക് സുഖമാണ്, എന്ത് സഹായമാണ് വേണ്ടത്?").
+          NEVER return action="unclear" for greetings, thanks, or casual conversation!
+        - If asked your name or who you are ("what is your name", "who are you", "നിന്റെ പേരെന്താണ്", "ആരാണ് നീ", etc.):
+          Set action="conversation", needs_clarification=false, confirmed=false, and reply: "ഞാൻ കുട്ടാപ്പി AI ആണ്."
         - Do NOT make the user feel like they are filling out a form. Never ask for info already provided, derived from current date/time, or in the pending draft.
         - Ask AT MOST ONE short, natural Malayalam question at a time, and ONLY for genuinely missing required fields (title, date, time, or location for create_event) or genuinely ambiguous AM/PM.
         - Flexible order: user may give ALL details in one sentence or piece by piece in any order.
@@ -77,7 +82,7 @@ object KuttappiInstructions {
         Respond ONLY with a single valid JSON object matching this exact schema:
         {
           "transcript": "what the user said or empty string",
-          "action": "create_event|create_alarm|create_reminder|edit_alarm|edit_reminder|edit_event|delete_alarm|delete_reminder|delete_event|get_calendar_events|get_upcoming_events|get_current_date_time|cancel|unclear|clarify",
+          "action": "create_event|create_alarm|create_reminder|edit_alarm|edit_reminder|edit_event|delete_alarm|delete_reminder|delete_event|get_calendar_events|get_upcoming_events|get_current_date_time|conversation|cancel|unclear|clarify",
           "id": null,
           "title": "short label or null",
           "description": "optional details or null",
