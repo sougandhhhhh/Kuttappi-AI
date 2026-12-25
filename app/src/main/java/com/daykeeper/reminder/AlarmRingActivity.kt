@@ -35,8 +35,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AlarmOff
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -79,6 +81,8 @@ class AlarmRingActivity : ComponentActivity() {
 
         alarmId = intent.getLongExtra("alarm_id", -1L)
         val title = intent.getStringExtra("alarm_title") ?: "Kuttappi Alarm"
+        val location = intent.getStringExtra("alarm_location").orEmpty()
+        val eventTime = intent.getStringExtra("alarm_event_time").orEmpty()
         val soundEnabled = intent.getBooleanExtra("sound_enabled", true)
         val vibrateEnabled = intent.getBooleanExtra("vibrate_enabled", true)
 
@@ -102,12 +106,13 @@ class AlarmRingActivity : ComponentActivity() {
             else -> nowTime.hour
         }
         val ampm = if (nowTime.hour >= 12) "PM" else "AM"
-        val timeDisplay = "%d:%02d %s".format(h12, nowTime.minute, ampm)
+        val timeDisplay = eventTime.ifBlank { "%d:%02d %s".format(h12, nowTime.minute, ampm) }
 
         setContent {
             DayKeeperTheme(darkTheme = true) {
                 AlarmRingScreen(
                     title = title,
+                    location = location,
                     timeText = timeDisplay,
                     onDismiss = { dismissAlarm() }
                 )
@@ -200,6 +205,7 @@ class AlarmRingActivity : ComponentActivity() {
 @Composable
 private fun AlarmRingScreen(
     title: String,
+    location: String,
     timeText: String,
     onDismiss: () -> Unit
 ) {
@@ -233,19 +239,46 @@ private fun AlarmRingScreen(
                         letterSpacing = 2.sp
                     )
                 )
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(14.dp))
                 Text(
                     text = timeText,
-                    fontSize = 54.sp,
+                    fontSize = 56.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = title,
-                    style = KuttappiType.pageTitle.copy(color = Color.White.copy(alpha = 0.94f)),
+                    color = Color.White,
                     textAlign = TextAlign.Center
                 )
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = title,
+                    fontSize = 30.sp,
+                    lineHeight = 36.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    textAlign = TextAlign.Center
+                )
+                if (location.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.LocationOn,
+                            contentDescription = null,
+                            tint = Color(0xFF82C4FF),
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = location,
+                            fontSize = 23.sp,
+                            lineHeight = 28.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFFD6ECFF),
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
             }
 
             Image(
@@ -253,7 +286,7 @@ private fun AlarmRingScreen(
                 contentDescription = "Kuttappi Alarm",
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
-                    .size(260.dp)
+                    .size(210.dp)
                     .scale(pulse)
             )
 

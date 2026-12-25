@@ -17,6 +17,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.daykeeper.domain.model.AlarmRepeat
 import com.daykeeper.domain.repository.AlarmRepository
+import com.daykeeper.domain.repository.EventRepository
 import com.daykeeper.reminder.AlarmRingActivity
 import com.daykeeper.reminder.scheduler.KuttappiAlarmController
 import com.daykeeper.ui.MainActivity
@@ -24,12 +25,15 @@ import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import javax.inject.Inject
 
 @AndroidEntryPoint
 class AlarmReceiver : BroadcastReceiver() {
 
     @Inject lateinit var alarmRepository: AlarmRepository
+    @Inject lateinit var eventRepository: EventRepository
     @Inject lateinit var alarmController: KuttappiAlarmController
     @Inject lateinit var coroutineScope: CoroutineScope
 
@@ -64,49 +68,68 @@ class AlarmReceiver : BroadcastReceiver() {
             true
         }
 
-        // Launch the exact same full-screen AlarmRingActivity directly from anywhere
-        // (screen off, lock screen, or another app). Only fall back to an alarm notification
-        // if "Display over other apps" permission has not been granted yet.
-        val launchedDirectly = runCatching {
-            val ringIntent = Intent(context, AlarmRingActivity::class.java).apply {
-                putExtra("alarm_id", alarmId)
-                putExtra("alarm_title", title)
-                putExtra("sound_enabled", soundEnabled)
-                putExtra("vibrate_enabled", vibrateEnabled)
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP
-            }
-            if (Build.VERSION.SDK_INT >= 34) {
-                val opts = android.app.ActivityOptions.makeBasic()
-                    .setPendingIntentBackgroundActivityStartMode(
-                        android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
-                    )
-                context.startActivity(ringIntent, opts.toBundle())
-            } else {
-                context.startActivity(ringIntent)
-            }
-            true
-        }.getOrDefault(false)
-
-        if (!canDrawOverlays || !launchedDirectly) {
-            showAlarmNotification(context, alarmId, title, effectiveSound, effectiveVibrate)
-        }
-
-        if (alarmId == -1L) return
+        // Look up the matching event to display its exact event name, place, and time
+        // on the full-screen alarm popup (without requiring a Room schema migration).
         val pendingResult = goAsync()
         coroutineScope.launch(Dispatchers.IO) {
             try {
-                val alarm = alarmRepository.getAlarm(alarmId) ?: return@launch
-                if (alarm.repeat != AlarmRepeat.NONE && alarm.isEnabled) {
-                    val nextMillis = alarmController.computeNextOccurrenceMillis(alarm)
-                    if (nextMillis != null) {
-                        val updated = alarm.copy(triggerAtMillis = nextMillis, updatedAtMillis = System.currentTimeMillis())
-                        alarmRepository.updateAlarm(updated)
-                        alarmController.scheduleAlarm(updated)
+                val alarm = if (alarmId != -1L) alarmRepository.getAlarm(alarmId) else null
+                val zone = TimeZone.of("Asia/Kolkata")
+                val matchedEvent = runCatching { eventRepository.getAllEvents() }
+                    .getOrDefault(emptyList())
+                    .firstOrNull { ev ->
+                        val dt = ev.startDateTime.toLocalDateTime(zone)
+                        val titleMatch = ev.title.equals(title, ignoreCase = true)
+                        val dateMatch = alarm == null || dt.date == alarm.date
+                        titleMatch && dateMatch
                     }
-                } else {
-                    alarmRepository.setAlarmEnabled(alarmId, false)
+                val eventLocation = matchedEvent?.location?.trim().orEmpty()
+                val eventTimeText = matchedEvent?.let { ev ->
+                    val t = ev.startDateTime.toLocalDateTime(zone).time
+                    val h12 = when { t.hour == 0 -> 12; t.hour > 12 -> t.hour - 12; else -> t.hour }
+                    val ampm = if (t.hour >= 12) "PM" else "AM"
+                    "%d:%02d %s".format(h12, t.minute, ampm)
+                }.orEmpty()
+
+                val launchedDirectly = runCatching {
+                    val ringIntent = Intent(context, AlarmRingActivity::class.java).apply {
+                        putExtra("alarm_id", alarmId)
+                        putExtra("alarm_title", matchedEvent?.title ?: title)
+                        putExtra("alarm_location", eventLocation)
+                        putExtra("alarm_event_time", eventTimeText)
+                        putExtra("sound_enabled", soundEnabled)
+                        putExtra("vibrate_enabled", vibrateEnabled)
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    }
+                    if (Build.VERSION.SDK_INT >= 34) {
+                        val opts = android.app.ActivityOptions.makeBasic()
+                            .setPendingIntentBackgroundActivityStartMode(
+                                android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                            )
+                        context.startActivity(ringIntent, opts.toBundle())
+                    } else {
+                        context.startActivity(ringIntent)
+                    }
+                    true
+                }.getOrDefault(false)
+
+                if (!canDrawOverlays || !launchedDirectly) {
+                    showAlarmNotification(context, alarmId, matchedEvent?.title ?: title, effectiveSound, effectiveVibrate)
+                }
+
+                if (alarm != null) {
+                    if (alarm.repeat != AlarmRepeat.NONE && alarm.isEnabled) {
+                        val nextMillis = alarmController.computeNextOccurrenceMillis(alarm)
+                        if (nextMillis != null) {
+                            val updated = alarm.copy(triggerAtMillis = nextMillis, updatedAtMillis = System.currentTimeMillis())
+                            alarmRepository.updateAlarm(updated)
+                            alarmController.scheduleAlarm(updated)
+                        }
+                    } else {
+                        alarmRepository.setAlarmEnabled(alarmId, false)
+                    }
                 }
             } finally {
                 pendingResult.finish()
