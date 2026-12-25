@@ -10,10 +10,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -340,30 +344,41 @@ private fun UpcomingRow(
             .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Numeric Date Badge (e.g. 25 / DEC) replacing generic calendar icon
+        // Responsive Numeric Date Badge (never clips on tablets or large font scales)
         Column(
             modifier = Modifier
-                .size(width = 48.dp, height = 52.dp)
+                .widthIn(min = 54.dp)
+                .heightIn(min = 56.dp)
                 .clip(RoundedCornerShape(13.dp))
-                .background(accent.copy(alpha = 0.12f)),
+                .background(accent.copy(alpha = 0.12f))
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
             Text(
                 text = item.date.dayOfMonth.toString(),
-                style = KuttappiType.cardHeading.copy(
+                style = TextStyle(
+                    fontSize = 18.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.Bold,
                     color = accent,
-                    fontWeight = FontWeight.Bold
+                    platformStyle = PlatformTextStyle(includeFontPadding = false)
                 ),
-                maxLines = 1
+                maxLines = 1,
+                softWrap = false
             )
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = monthShort,
-                style = KuttappiType.metadata.copy(
+                style = TextStyle(
+                    fontSize = 11.sp,
+                    lineHeight = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
                     color = accent.copy(alpha = 0.85f),
-                    fontWeight = FontWeight.SemiBold
+                    platformStyle = PlatformTextStyle(includeFontPadding = false)
                 ),
-                maxLines = 1
+                maxLines = 1,
+                softWrap = false
             )
         }
 

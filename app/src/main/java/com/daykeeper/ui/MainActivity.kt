@@ -505,7 +505,7 @@ private fun KuttappiIntroScreen(onFinished: () -> Unit) {
     val mutedSlate = Color(0xFF64748B)
     val accentBlue = Color(0xFF007AFF)
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .alpha(exitAlpha.value)
@@ -521,10 +521,15 @@ private fun KuttappiIntroScreen(onFinished: () -> Unit) {
             ),
         contentAlignment = Alignment.Center
     ) {
+        val minDim = minOf(maxWidth, maxHeight)
+        val logoSize = (minDim * 0.44f).coerceIn(190.dp, 340.dp)
+        val titleSize = (minDim.value * 0.088f).coerceIn(28f, 48f).sp
+        val barWidth = (maxWidth * 0.30f).coerceIn(110.dp, 210.dp)
+
         // Soft ambient radial glow & ultra-thin rotating hairline arcs
         Canvas(modifier = Modifier.fillMaxSize()) {
             val center = Offset(size.width / 2f, size.height * 0.44f)
-            val baseR = size.minDimension * 0.30f
+            val baseR = size.minDimension * 0.32f
 
             // Whisper-soft breathing radial ambient halo
             drawCircle(
@@ -589,7 +594,7 @@ private fun KuttappiIntroScreen(onFinished: () -> Unit) {
         }
 
         Column(
-            modifier = Modifier.offset(y = (-18).dp),
+            modifier = Modifier.offset(y = (-14).dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Image(
@@ -597,37 +602,24 @@ private fun KuttappiIntroScreen(onFinished: () -> Unit) {
                 contentDescription = "Kuttappi AI",
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
-                    .size(210.dp)
+                    .size(logoSize)
                     .scale(logoScale.value)
                     .alpha(logoAlpha.value)
             )
 
-            Spacer(modifier = Modifier.height(26.dp))
+            Spacer(modifier = Modifier.height(22.dp))
 
+            // Clean geometric sans-serif with normal letter spacing
             Text(
-                text = "KUTTAPPI AI",
+                text = "Kuttappi AI",
                 fontFamily = FontFamily.SansSerif,
-                fontSize = 27.sp,
+                fontSize = titleSize,
                 fontWeight = FontWeight.SemiBold,
-                letterSpacing = 3.2.sp,
+                letterSpacing = 0.sp,
                 color = deepInk,
                 modifier = Modifier
                     .offset(y = titleOffsetY.value.dp)
                     .alpha(titleAlpha.value)
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Text(
-                text = "Personal Voice Assistant",
-                fontFamily = FontFamily.SansSerif,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Normal,
-                letterSpacing = 0.9.sp,
-                color = mutedSlate,
-                modifier = Modifier
-                    .offset(y = titleOffsetY.value.dp)
-                    .alpha(titleAlpha.value * 0.9f)
             )
         }
 
@@ -636,7 +628,7 @@ private fun KuttappiIntroScreen(onFinished: () -> Unit) {
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 58.dp)
-                .width(120.dp)
+                .width(barWidth)
                 .height(2.5.dp)
                 .clip(RoundedCornerShape(999.dp))
                 .background(deepInk.copy(alpha = 0.08f))
