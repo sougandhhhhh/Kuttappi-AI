@@ -2,7 +2,7 @@
 
 **A Malayalam voice-first personal scheduling assistant for Android.**
 
-**Latest Release:** `v2.6.6` · [Download APK](https://github.com/sougandhhhhh/Kuttappi-AI/releases/tag/v2.6.6)
+**Latest Release:** `v2.6.7` · [Download APK](https://github.com/sougandhhhhh/Kuttappi-AI/releases/tag/v2.6.7)
 
 ---
 
@@ -33,7 +33,7 @@ Kuttappi AI makes managing daily schedules effortless. Speak naturally in Malaya
 
 ## Installation
 
-1. Download the latest APK from [Releases](https://github.com/sougandhhhhh/Kuttappi-AI/releases/tag/v2.6.6).
+1. Download the latest APK from [Releases](https://github.com/sougandhhhhh/Kuttappi-AI/releases/tag/v2.6.7).
 2. Open the APK on your Android device (Android 8.0 or later) and install it.
 3. Grant microphone, notification, and alarm permissions when prompted for the full experience.
 
@@ -43,6 +43,7 @@ Kuttappi AI makes managing daily schedules effortless. Speak naturally in Malaya
 
 | Version | Highlights |
 |---------|------------|
+| **v2.6.7** | Alarms now pop up directly as a full-screen screen over any app or screen-off (with Display over other apps permission) and skip the extra alarm notification. |
 | **v2.6.6** | Fixed dark-mode notification text contrast, full-screen alarm popup launching, "ഒരു" pronunciation, consistent "ഇന്ന്"/"നാളെ" dates, and never inventing unspecified alarm/notification settings. |
 | **v2.6.5** | Stale deleted events are cleared from AI memory; replies now use natural Malayalam grammar with "മണിക്ക്", "സ്ഥലം", "ഇന്ന്"/"നാളെ", and earliest-first "അടുത്ത പരിപാടി" transitions. |
 | **v2.6.4** | "Later" works during update downloads; AI now answers any question about your schedule with time, event name, and place. |

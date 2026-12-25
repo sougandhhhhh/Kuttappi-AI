@@ -56,11 +56,18 @@ class AlarmReceiver : BroadcastReceiver() {
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         val isNormalRinger = (audioManager?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL) == AudioManager.RINGER_MODE_NORMAL
         val effectiveSound = soundEnabled && isNormalRinger
+        val effectiveVibrate = vibrateEnabled && audioManager?.ringerMode != AudioManager.RINGER_MODE_SILENT
 
-        showAlarmNotification(context, alarmId, title, effectiveSound, vibrateEnabled && audioManager?.ringerMode != AudioManager.RINGER_MODE_SILENT)
+        val canDrawOverlays = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            android.provider.Settings.canDrawOverlays(context)
+        } else {
+            true
+        }
 
-        // Launch full-screen ringing alarm popup immediately so it behaves like a real phone alarm
-        runCatching {
+        // Launch the exact same full-screen AlarmRingActivity directly from anywhere
+        // (screen off, lock screen, or another app). Only fall back to an alarm notification
+        // if "Display over other apps" permission has not been granted yet.
+        val launchedDirectly = runCatching {
             val ringIntent = Intent(context, AlarmRingActivity::class.java).apply {
                 putExtra("alarm_id", alarmId)
                 putExtra("alarm_title", title)
@@ -79,6 +86,11 @@ class AlarmReceiver : BroadcastReceiver() {
             } else {
                 context.startActivity(ringIntent)
             }
+            true
+        }.getOrDefault(false)
+
+        if (!canDrawOverlays || !launchedDirectly) {
+            showAlarmNotification(context, alarmId, title, effectiveSound, effectiveVibrate)
         }
 
         if (alarmId == -1L) return

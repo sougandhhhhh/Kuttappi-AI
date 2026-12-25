@@ -184,10 +184,23 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
-        // On Android 14+ (API 34), full-screen alarm popups require explicit user approval
-        if (Build.VERSION.SDK_INT >= 34) {
+        // Request "Display over other apps" so the full-screen alarm pops up over any app or screen-off
+        val prefs = getSharedPreferences("kuttappi_perm_prefs", MODE_PRIVATE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+            !android.provider.Settings.canDrawOverlays(this) &&
+            !prefs.getBoolean("asked_overlay", false)
+        ) {
+            prefs.edit().putBoolean("asked_overlay", true).apply()
+            runCatching {
+                val intent = android.content.Intent(
+                    android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    android.net.Uri.parse("package:$packageName")
+                )
+                startActivity(intent)
+            }
+        } else if (Build.VERSION.SDK_INT >= 34) {
+            // On Android 14+ (API 34), full-screen alarm popups also require explicit approval
             val nm = getSystemService(android.app.NotificationManager::class.java)
-            val prefs = getSharedPreferences("kuttappi_perm_prefs", MODE_PRIVATE)
             if (nm != null && !nm.canUseFullScreenIntent() && !prefs.getBoolean("asked_fsi", false)) {
                 prefs.edit().putBoolean("asked_fsi", true).apply()
                 runCatching {
