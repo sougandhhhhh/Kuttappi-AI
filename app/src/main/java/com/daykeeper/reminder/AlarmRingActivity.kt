@@ -4,6 +4,7 @@ import android.app.KeyguardManager
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.os.Build
@@ -86,8 +87,13 @@ class AlarmRingActivity : ComponentActivity() {
             return
         }
 
-        if (soundEnabled) startAlarmSound()
-        if (vibrateEnabled) startVibration()
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val isNormalRinger = (audioManager?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL) == AudioManager.RINGER_MODE_NORMAL
+        val isSilentRinger = audioManager?.ringerMode == AudioManager.RINGER_MODE_SILENT
+
+        // Respect silent/vibrate mode: always show popup, play sound ONLY in normal mode
+        if (soundEnabled && isNormalRinger) startAlarmSound()
+        if (vibrateEnabled && !isSilentRinger) startVibration()
 
         val nowTime = Clock.System.now().toLocalDateTime(TimeZone.of("Asia/Kolkata")).time
         val h12 = when {

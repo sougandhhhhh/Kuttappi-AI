@@ -9,8 +9,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.RingtoneManager
 import android.os.Build
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.daykeeper.domain.model.AlarmRepeat
@@ -33,6 +35,7 @@ class AlarmReceiver : BroadcastReceiver() {
 
     companion object {
         const val CHANNEL_ALARMS = "kuttappi_alarms"
+        const val CHANNEL_ALARMS_SILENT = "kuttappi_alarms_silent"
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -41,7 +44,20 @@ class AlarmReceiver : BroadcastReceiver() {
         val soundEnabled = intent.getBooleanExtra("sound_enabled", true)
         val vibrateEnabled = intent.getBooleanExtra("vibrate_enabled", true)
 
-        showAlarmNotification(context, alarmId, title, soundEnabled, vibrateEnabled)
+        // Wake the CPU & screen immediately when firing from screen-off or another app
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        @Suppress("DEPRECATION")
+        val wakeLock = pm?.newWakeLock(
+            PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE,
+            "kuttappi:alarm_wake"
+        )
+        runCatching { wakeLock?.acquire(10_000L) }
+
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val isNormalRinger = (audioManager?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL) == AudioManager.RINGER_MODE_NORMAL
+        val effectiveSound = soundEnabled && isNormalRinger
+
+        showAlarmNotification(context, alarmId, title, effectiveSound, vibrateEnabled && audioManager?.ringerMode != AudioManager.RINGER_MODE_SILENT)
 
         // Launch full-screen ringing alarm popup immediately so it behaves like a real phone alarm
         runCatching {
@@ -87,8 +103,9 @@ class AlarmReceiver : BroadcastReceiver() {
         vibrateEnabled: Boolean
     ) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val targetChannel = if (soundEnabled) CHANNEL_ALARMS else CHANNEL_ALARMS_SILENT
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
+            val soundChannel = NotificationChannel(
                 CHANNEL_ALARMS,
                 "Kuttappi Alarms",
                 NotificationManager.IMPORTANCE_HIGH
@@ -96,6 +113,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 description = "Alarms set by Kuttappi AI or manually"
                 enableVibration(true)
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                setBypassDnd(true)
                 val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
                 setSound(
                     soundUri,
@@ -105,7 +123,18 @@ class AlarmReceiver : BroadcastReceiver() {
                         .build()
                 )
             }
-            manager.createNotificationChannel(channel)
+            val silentChannel = NotificationChannel(
+                CHANNEL_ALARMS_SILENT,
+                "Kuttappi Alarms (Silent)",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Full-screen alarm popup without sound when phone is on silent"
+                enableVibration(vibrateEnabled)
+                setSound(null, null)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                setBypassDnd(true)
+            }
+            manager.createNotificationChannels(listOf(soundChannel, silentChannel))
         }
 
         val ringIntent = Intent(context, AlarmRingActivity::class.java).apply {
@@ -135,7 +164,7 @@ class AlarmReceiver : BroadcastReceiver() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
-        val builder = NotificationCompat.Builder(context, CHANNEL_ALARMS)
+        val builder = NotificationCompat.Builder(context, targetChannel)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle("Kuttappi Alarm")
             .setContentText(title)

@@ -11,6 +11,7 @@ import android.graphics.Color
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.Build
+import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -107,11 +108,22 @@ class NotificationHelper @Inject constructor(
         val completeIntent = createCompleteIntent(reminder)
         val dismissIntent = createDismissIntent(reminder)
 
+        val remoteView = RemoteViews(context.packageName, com.daykeeper.R.layout.notification_event_compact).apply {
+            setTextViewText(com.daykeeper.R.id.notif_title, event.title)
+            setTextViewText(com.daykeeper.R.id.notif_time, TimeUtils.formatTime(event.startDateTime))
+            setTextViewText(
+                com.daykeeper.R.id.notif_location,
+                if (event.location.isNotBlank()) event.location else ""
+            )
+        }
+
         val builder = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(com.daykeeper.R.mipmap.ic_launcher)
             .setContentTitle(event.title)
             .setContentText(buildContentText(event))
-            .setStyle(NotificationCompat.BigTextStyle().bigText(buildBigText(event, reminder)))
+            .setCustomContentView(remoteView)
+            .setCustomBigContentView(remoteView)
+            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setDefaults(NotificationCompat.DEFAULT_ALL)
