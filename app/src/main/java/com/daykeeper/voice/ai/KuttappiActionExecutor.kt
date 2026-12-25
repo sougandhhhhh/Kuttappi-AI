@@ -153,14 +153,30 @@ class KuttappiActionExecutor @Inject constructor(
 
     suspend fun buildScheduleSummary(): String {
         val alarms = runCatching { alarmRepository.getAllAlarms() }.getOrDefault(emptyList())
-        val events = runCatching { eventRepository.getAllEvents() }.getOrDefault(emptyList())
+        val events = runCatching { eventRepository.getAllEvents() }
+            .getOrDefault(emptyList())
+            .sortedBy { it.startDateTime }
         val sb = StringBuilder()
-        alarms.take(15).forEach {
-            sb.appendLine("ALARM id=${it.id} title=${it.title} date=${it.date} time=${"%02d:%02d".format(it.time.hour, it.time.minute)} enabled=${it.isEnabled}")
+        alarms.take(25).forEach {
+            val period = when {
+                it.time.hour < 12 -> "morning"
+                it.time.hour < 16 -> "afternoon"
+                it.time.hour < 20 -> "evening"
+                else -> "night"
+            }
+            sb.appendLine("ALARM id=${it.id} title=${it.title} date=${it.date} day=${it.date.dayOfWeek.name} time=${"%02d:%02d".format(it.time.hour, it.time.minute)} period=$period enabled=${it.isEnabled}")
         }
-        events.take(30).forEach {
+        events.take(50).forEach {
             val dt = it.startDateTime.toLocalDateTime(zone)
-            sb.appendLine("EVENT id=${it.id} title=${it.title} date=${dt.date} time=${"%02d:%02d".format(dt.hour, dt.minute)}")
+            val period = when {
+                dt.hour < 12 -> "morning"
+                dt.hour < 16 -> "afternoon"
+                dt.hour < 20 -> "evening"
+                else -> "night"
+            }
+            val loc = it.location.ifBlank { "not specified" }
+            val extra = it.description.takeIf { d -> d.isNotBlank() }?.let { d -> " notes=\"$d\"" }.orEmpty()
+            sb.appendLine("EVENT id=${it.id} title=${it.title} date=${dt.date} day=${dt.date.dayOfWeek.name} time=${"%02d:%02d".format(dt.hour, dt.minute)} period=$period location=\"$loc\"$extra")
         }
         return sb.toString().trim()
     }
@@ -1277,33 +1293,59 @@ class KuttappiActionExecutor @Inject constructor(
         val targetDate = action.date?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
             ?: Clock.System.now().toLocalDateTime(zone).date
         val alarms = alarmRepository.getAlarmsByDateRange(targetDate.toString(), targetDate.toString())
-        val events = eventRepository.getAllEvents().filter { it.startDateTime.toLocalDateTime(zone).date == targetDate }
+        val events = eventRepository.getAllEvents()
+            .filter { it.startDateTime.toLocalDateTime(zone).date == targetDate }
+            .sortedBy { it.startDateTime }
 
         val parts = mutableListOf<String>()
-        alarms.forEach { parts.add("${it.title} ${it.time}") }
         events.forEach {
             val t = it.startDateTime.toLocalDateTime(zone).time
-            parts.add("${it.title} ${"%02d:%02d".format(t.hour, t.minute)}")
+            val timeText = if (isMalayalam) formatSpokenTimeMalayalam(t) else "%d:%02d %s".format(
+                when { t.hour == 0 -> 12; t.hour > 12 -> t.hour - 12; else -> t.hour },
+                t.minute,
+                if (t.hour >= 12) "PM" else "AM"
+            )
+            val loc = it.location.takeIf { l -> l.isNotBlank() }?.let { l -> ", $l" }.orEmpty()
+            parts.add("$timeText, ${cleanDisplayText(it.title)}$loc")
+        }
+        alarms.forEach {
+            val timeText = if (isMalayalam) formatSpokenTimeMalayalam(it.time) else "%d:%02d %s".format(
+                when { it.time.hour == 0 -> 12; it.time.hour > 12 -> it.time.hour - 12; else -> it.time.hour },
+                it.time.minute,
+                if (it.time.hour >= 12) "PM" else "AM"
+            )
+            parts.add(if (isMalayalam) "$timeText, ${it.title} അലാറം" else "$timeText, ${it.title} alarm")
         }
         val msg = if (parts.isEmpty()) {
             if (isMalayalam) "ആ ദിവസം പരിപാടികൾ ഒന്നും ഇല്ല." else "No events scheduled for that day."
         } else {
-            parts.joinToString(", ")
+            parts.joinToString(". ")
         }
         return ActionExecutionResult(true, msg, resetContext = true)
     }
 
     private suspend fun getUpcomingEvents(isMalayalam: Boolean): ActionExecutionResult {
         val now = Clock.System.now()
-        val events = eventRepository.getUpcomingEvents(3)
-        val alarms = alarmRepository.getEnabledAlarms().filter { it.triggerAtMillis > now.toEpochMilliseconds() }.take(3)
+        val events = eventRepository.getAllEvents()
+            .filter { it.startDateTime >= now }
+            .sortedBy { it.startDateTime }
+            .take(10)
         val parts = mutableListOf<String>()
-        alarms.forEach { parts.add("${it.title} alarm") }
-        events.forEach { parts.add(it.title) }
+        events.forEach {
+            val dt = it.startDateTime.toLocalDateTime(zone)
+            val dateText = formatFullDate(dt.date.toString(), isMalayalam)
+            val timeText = if (isMalayalam) formatSpokenTimeMalayalam(dt.time) else "%d:%02d %s".format(
+                when { dt.time.hour == 0 -> 12; dt.time.hour > 12 -> dt.time.hour - 12; else -> dt.time.hour },
+                dt.time.minute,
+                if (dt.time.hour >= 12) "PM" else "AM"
+            )
+            val loc = it.location.takeIf { l -> l.isNotBlank() }?.let { l -> ", $l" }.orEmpty()
+            parts.add("$dateText, $timeText, ${cleanDisplayText(it.title)}$loc")
+        }
         val msg = if (parts.isEmpty()) {
             if (isMalayalam) "വരാനിരിക്കുന്ന പരിപാടികൾ ഒന്നും ഇല്ല." else "No upcoming events."
         } else {
-            parts.joinToString(", ")
+            parts.joinToString(". ")
         }
         return ActionExecutionResult(true, msg, resetContext = true)
     }

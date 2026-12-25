@@ -202,6 +202,18 @@ fun KuttappiApp(cloudSyncManager: CloudSyncManager? = null) {
     var downloadProgress by remember { mutableFloatStateOf(0f) }
     var downloadedApkFile by remember { mutableStateOf<File?>(null) }
     var updateMessage by remember { mutableStateOf<String?>(null) }
+    var downloadJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+
+    fun dismissUpdateDialog() {
+        if (isDownloadingUpdate) {
+            downloadJob?.cancel()
+            downloadJob = null
+            isDownloadingUpdate = false
+            downloadProgress = 0f
+            updateMessage = null
+        }
+        showUpdateDialog = false
+    }
 
     // Live 4-device Neon Postgres sync (on launch + every 15s while open)
     LaunchedEffect(cloudSyncManager) {
@@ -240,9 +252,7 @@ fun KuttappiApp(cloudSyncManager: CloudSyncManager? = null) {
         val update = activeUpdate
         val currentVersion = BuildConfig.VERSION_NAME.substringBefore('-')
         AlertDialog(
-            onDismissRequest = {
-                if (!isDownloadingUpdate) showUpdateDialog = false
-            },
+            onDismissRequest = { dismissUpdateDialog() },
             title = {
                 Text(
                     text = if (isMl) "പുതിയ അപ്‌ഡേറ്റ് ലഭ്യമാണ്" else "Update Available",
@@ -310,11 +320,13 @@ fun KuttappiApp(cloudSyncManager: CloudSyncManager? = null) {
                             isDownloadingUpdate = true
                             updateMessage = null
                             downloadProgress = 0f
-                            scope.launch {
+                            downloadJob?.cancel()
+                            downloadJob = scope.launch {
                                 val result = AppUpdateManager.downloadApk(context, update) { progress ->
                                     downloadProgress = progress
                                 }
                                 isDownloadingUpdate = false
+                                downloadJob = null
                                 result.onSuccess { file ->
                                     downloadedApkFile = file
                                     val launched = AppUpdateManager.installApk(context, file)
@@ -328,10 +340,12 @@ fun KuttappiApp(cloudSyncManager: CloudSyncManager? = null) {
                                         showUpdateDialog = false
                                     }
                                 }.onFailure { err ->
-                                    updateMessage = if (isMl) {
-                                        "ഡൗൺലോഡ് പരാജയപ്പെട്ടു. വീണ്ടും ശ്രമിക്കുക."
-                                    } else {
-                                        err.message ?: "Download failed. Please try again."
+                                    if (err !is kotlinx.coroutines.CancellationException) {
+                                        updateMessage = if (isMl) {
+                                            "ഡൗൺലോഡ് പരാജയപ്പെട്ടു. വീണ്ടും ശ്രമിക്കുക."
+                                        } else {
+                                            err.message ?: "Download failed. Please try again."
+                                        }
                                     }
                                 }
                             }
@@ -351,8 +365,7 @@ fun KuttappiApp(cloudSyncManager: CloudSyncManager? = null) {
             },
             dismissButton = {
                 TextButton(
-                    enabled = !isDownloadingUpdate,
-                    onClick = { showUpdateDialog = false }
+                    onClick = { dismissUpdateDialog() }
                 ) {
                     Text(if (isMl) "പിന്നീട്" else "Later")
                 }

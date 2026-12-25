@@ -8,7 +8,10 @@ import android.os.Environment
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.daykeeper.BuildConfig
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -151,6 +154,7 @@ object AppUpdateManager {
                     FileOutputStream(outFile).use { output ->
                         val buffer = ByteArray(16 * 1024)
                         while (true) {
+                            currentCoroutineContext().ensureActive()
                             val read = input.read(buffer)
                             if (read == -1) break
                             output.write(buffer, 0, read)
@@ -166,6 +170,15 @@ object AppUpdateManager {
                 }
             }
             outFile
+        }.onFailure { err ->
+            if (err is CancellationException) {
+                runCatching {
+                    val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+                        ?: File(context.cacheDir, "updates")
+                    File(dir, update.apkFileName).delete()
+                }
+                throw err
+            }
         }
     }
 
