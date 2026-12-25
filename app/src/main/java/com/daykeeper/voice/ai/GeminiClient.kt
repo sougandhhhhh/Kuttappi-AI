@@ -60,24 +60,35 @@ sealed class AiResult<out T> {
 }
 
 /**
- * Gemini-only AI client with a centralized 3-level automatic failover priority manager:
- * Priority 1: gemini-3-flash-preview
- * Priority 2: gemini-3.1-flash-lite-preview
- * Priority 3: gemini-3.5-flash
+ * Gemini-only AI client powered by Kuttappi's Two-Set architecture via [GeminiModelRouter]:
  *
- * Every model receives the exact same canonical [KuttappiInstructions].
- * Sends raw WAV audio directly to Gemini (no separate Whisper/Groq transcription step).
+ * PRIMARY SET:
+ *   - Live:      gemini-4-live          (bidiGenerateContent)
+ *   - Reasoning: gemini-3.5-flash-lite  (generateContent)
+ *
+ * FALLBACK SET:
+ *   - Live:      gemini-3.8-live        (bidiGenerateContent)
+ *   - Reasoning: gemini-3.1-flash-lite  (generateContent)
+ *
+ * Emergency reasoning safety net: gemini-3-flash-preview.
+ * Live and Reasoning fail over independently. All models share canonical [KuttappiInstructions].
  * Never logs or exposes the Gemini API key.
  */
 @Singleton
-class GeminiClient @Inject constructor() {
+class GeminiClient @Inject constructor(
+    private val router: GeminiModelRouter
+) {
 
     private val tag = "GeminiAI"
     private val translationCache = ConcurrentHashMap<String, String>()
 
-    @Volatile
-    var activeModelId: String = GeminiModelConfig.priorityModels.first().modelId
-        private set
+    val activeModelId: String
+        get() = router.activeReasoningModelId
+
+    val activeLiveModelId: String
+        get() = router.activeLiveModelId
+
+    fun getFailoverHistory(): List<FailoverEvent> = router.getFailoverHistory()
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -245,23 +256,24 @@ class GeminiClient @Inject constructor() {
     }
 
     /**
-     * Executes a Gemini generateContent request with strict 3-level automatic failover:
-     * Priority 1 -> Priority 2 -> Priority 3.
+     * Executes a Gemini reasoning request with independent failover via [GeminiModelRouter]:
+     * Primary (gemini-3.5-flash-lite) -> Fallback (gemini-3.1-flash-lite) -> Emergency (gemini-3-flash-preview).
      * Immediately stops on HTTP 401/403 (invalid API key) without wasting retries.
      */
     private fun <T> executeWithFailover(
         payload: JsonObject,
         parser: (String) -> T
     ): AiResult<T> {
-        val slots = GeminiModelConfig.priorityModels.filter { it.enabled }.sortedBy { it.priority }
+        val slots = router.reasoningCandidates()
         if (slots.isEmpty()) {
-            return AiResult.Failure("No Gemini models configured.", isConfigError = true)
+            return AiResult.Failure("No Gemini reasoning models configured.", isConfigError = true)
         }
 
         val bodyString = payload.toString()
         var lastError = "മനസ്സിലായില്ല, ഒന്നുകൂടി പറയാമോ?"
 
-        for (slot in slots) {
+        slots.forEachIndexed { index, slot ->
+            val nextModelId = slots.getOrNull(index + 1)?.modelId
             val client = baseClient.newBuilder()
                 .readTimeout(slot.timeoutSeconds, TimeUnit.SECONDS)
                 .build()
@@ -273,7 +285,7 @@ class GeminiClient @Inject constructor() {
                 .post(bodyString.toRequestBody("application/json".toMediaType()))
                 .build()
 
-            Log.d(tag, "Trying ${slot.displayName} [${slot.modelId}] (instructions=${KuttappiInstructions.VERSION})")
+            Log.d(tag, "Trying ${slot.displayName} [${slot.modelId}] (set=${slot.set}, instructions=${KuttappiInstructions.VERSION})")
 
             try {
                 client.newCall(request).execute().use { response ->
@@ -283,27 +295,27 @@ class GeminiClient @Inject constructor() {
                             return AiResult.Failure("Gemini API കീ ശരിയല്ല.", isConfigError = true)
                         }
                         response.code == 429 || response.code == 404 || response.code >= 500 -> {
-                            Log.w(tag, "Recoverable HTTP ${response.code} on ${slot.modelId} — failing over to next priority")
+                            router.markRecoverableFailure(slot, nextModelId, "HTTP ${response.code}")
                             lastError = "ദയവായി അൽപ്പം കഴിഞ്ഞ് ശ്രമിക്കുക."
                         }
                         !response.isSuccessful -> {
-                            Log.w(tag, "HTTP ${response.code} on ${slot.modelId} — failing over")
+                            router.markRecoverableFailure(slot, nextModelId, "HTTP ${response.code}")
                             lastError = "മനസ്സിലായില്ല, ഒന്നുകൂടി പറയാമോ?"
                         }
                         else -> {
                             val raw = response.body?.string().orEmpty()
                             val text = extractCandidateText(raw)
                             if (text.isNullOrBlank()) {
-                                Log.w(tag, "Empty candidate text from ${slot.modelId} — failing over")
+                                router.markRecoverableFailure(slot, nextModelId, "Empty candidate text")
                                 lastError = "മനസ്സിലായില്ല, ഒന്നുകൂടി പറയാമോ?"
                             } else {
                                 val parsed = runCatching { parser(text) }
                                 if (parsed.isSuccess) {
-                                    activeModelId = slot.modelId
-                                    Log.i(tag, "Success via ${slot.modelId} (priority ${slot.priority})")
+                                    router.markSuccess(slot)
+                                    Log.i(tag, "Success via ${slot.modelId} (${slot.set} ${slot.role})")
                                     return AiResult.Success(parsed.getOrThrow())
                                 } else {
-                                    Log.w(tag, "Malformed JSON from ${slot.modelId}: ${parsed.exceptionOrNull()?.message}")
+                                    router.markRecoverableFailure(slot, nextModelId, "Malformed JSON")
                                     lastError = "മനസ്സിലായില്ല, ഒന്നുകൂടി പറയാമോ?"
                                 }
                             }
@@ -311,10 +323,10 @@ class GeminiClient @Inject constructor() {
                     }
                 }
             } catch (e: IOException) {
-                Log.w(tag, "Network error on ${slot.modelId}: ${e.message}")
+                router.markRecoverableFailure(slot, nextModelId, e.javaClass.simpleName)
                 lastError = "ഇന്റർനെറ്റ് കണക്ഷൻ പരിശോധിക്കുക."
             } catch (e: Exception) {
-                Log.w(tag, "Unexpected error on ${slot.modelId}: ${e.message}")
+                router.markRecoverableFailure(slot, nextModelId, e.javaClass.simpleName)
                 lastError = "മനസ്സിലായില്ല, ഒന്നുകൂടി പറയാമോ?"
             }
         }

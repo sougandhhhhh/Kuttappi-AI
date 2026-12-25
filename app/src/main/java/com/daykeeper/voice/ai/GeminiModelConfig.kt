@@ -1,67 +1,107 @@
 package com.daykeeper.voice.ai
 
 /**
- * Single centralized Gemini model configuration for Kuttappi AI.
- *
- * Verified live against the Gemini v1beta models API for this project:
- * - Priority 1 (Primary):           gemini-3-flash-preview        (native audio + JSON, ~3.7s)
- * - Priority 2 (Secondary):         gemini-3.1-flash-lite-preview (native audio + JSON, ~2.1s)
- * - Priority 3 (Emergency Fallback): gemini-3.5-flash             (native audio + JSON)
- *
- * Note: All three models receive the exact same canonical instructions from [KuttappiInstructions].
- *
- * Verified Live bidiGenerateContent model IDs available on this account (for future streaming):
- * - gemini-4-live
- * - gemini-3.8-live
- * - gemini-3.1-flash-live-preview
+ * Role inside Kuttappi's Two-Set Gemini AI Architecture.
+ * Live and Reasoning fail over independently so one component failing
+ * never forces the other to switch.
  */
+enum class ModelRole {
+    LIVE_CONVERSATION,
+    REASONING
+}
+
+enum class ModelSet {
+    PRIMARY,
+    FALLBACK
+}
+
 data class GeminiModelSlot(
-    val priority: Int,
+    val set: ModelSet,
+    val role: ModelRole,
     val modelId: String,
     val displayName: String,
+    val api: String, // "bidiGenerateContent" or "generateContent"
     val enabled: Boolean = true,
     val supportsAudioInput: Boolean = true,
     val supportsJsonOutput: Boolean = true,
-    val timeoutSeconds: Long = 25L
+    val maxRetries: Int = 2,
+    val timeoutSeconds: Long = 20L
 )
 
+data class FailoverEvent(
+    val timestampMillis: Long,
+    val role: ModelRole,
+    val fromModelId: String,
+    val toModelId: String?,
+    val reason: String
+)
+
+/**
+ * Single centralized Two-Set Gemini model configuration verified live against this account.
+ *
+ * PRIMARY SET:
+ *   - Live:      gemini-4-live          (bidiGenerateContent)
+ *   - Reasoning: gemini-3.5-flash-lite  (generateContent, verified 2.45s)
+ *
+ * FALLBACK SET:
+ *   - Live:      gemini-3.8-live        (bidiGenerateContent)
+ *   - Reasoning: gemini-3.1-flash-lite  (generateContent)
+ *
+ * All four models share the exact same canonical [KuttappiInstructions].
+ */
 object GeminiModelConfig {
     const val BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
+    const val LIVE_WS_URL =
+        "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
 
-    val priorityModels: List<GeminiModelSlot> = listOf(
-        GeminiModelSlot(
-            priority = 1,
-            modelId = "gemini-3-flash-preview",
-            displayName = "Gemini 3 Flash (Primary)",
-            enabled = true,
-            supportsAudioInput = true,
-            supportsJsonOutput = true,
-            timeoutSeconds = 20L
-        ),
-        GeminiModelSlot(
-            priority = 2,
-            modelId = "gemini-3.1-flash-lite-preview",
-            displayName = "Gemini 3.1 Flash Lite (Secondary)",
-            enabled = true,
-            supportsAudioInput = true,
-            supportsJsonOutput = true,
-            timeoutSeconds = 20L
-        ),
-        GeminiModelSlot(
-            priority = 3,
-            modelId = "gemini-3.5-flash",
-            displayName = "Gemini 3.5 Flash (Emergency Fallback)",
-            enabled = true,
-            supportsAudioInput = true,
-            supportsJsonOutput = true,
-            timeoutSeconds = 30L
-        )
+    // Primary Model Set
+    val primaryLive = GeminiModelSlot(
+        set = ModelSet.PRIMARY,
+        role = ModelRole.LIVE_CONVERSATION,
+        modelId = "gemini-4-live",
+        displayName = "Gemini 4 Live (Primary Live)",
+        api = "bidiGenerateContent",
+        timeoutSeconds = 20L
     )
 
-    // Documented Live WebSocket (bidiGenerateContent) model identifiers verified on this account
-    val liveStreamingModels: List<String> = listOf(
-        "gemini-4-live",
-        "gemini-3.8-live",
-        "gemini-3.1-flash-live-preview"
+    val primaryReasoning = GeminiModelSlot(
+        set = ModelSet.PRIMARY,
+        role = ModelRole.REASONING,
+        modelId = "gemini-3.5-flash-lite",
+        displayName = "Gemini 3.5 Flash-Lite (Primary Reasoning)",
+        api = "generateContent",
+        timeoutSeconds = 20L
     )
+
+    // Fallback Model Set
+    val fallbackLive = GeminiModelSlot(
+        set = ModelSet.FALLBACK,
+        role = ModelRole.LIVE_CONVERSATION,
+        modelId = "gemini-3.8-live",
+        displayName = "Gemini 3.8 Live (Fallback Live)",
+        api = "bidiGenerateContent",
+        timeoutSeconds = 20L
+    )
+
+    val fallbackReasoning = GeminiModelSlot(
+        set = ModelSet.FALLBACK,
+        role = ModelRole.REASONING,
+        modelId = "gemini-3.1-flash-lite",
+        displayName = "Gemini 3.1 Flash-Lite (Fallback Reasoning)",
+        api = "generateContent",
+        timeoutSeconds = 20L
+    )
+
+    // Verified emergency multimodal safety net when both reasoning models are unavailable
+    val emergencyReasoning = GeminiModelSlot(
+        set = ModelSet.FALLBACK,
+        role = ModelRole.REASONING,
+        modelId = "gemini-3-flash-preview",
+        displayName = "Gemini 3 Flash (Emergency Reasoning)",
+        api = "generateContent",
+        timeoutSeconds = 25L
+    )
+
+    val liveModels: List<GeminiModelSlot> = listOf(primaryLive, fallbackLive)
+    val reasoningModels: List<GeminiModelSlot> = listOf(primaryReasoning, fallbackReasoning, emergencyReasoning)
 }
