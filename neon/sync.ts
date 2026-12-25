@@ -91,6 +91,7 @@ export default {
 
     try {
       if (path === "/events" && req.method === "GET") {
+        // Keep kuttappi_events strictly limited to live (upcoming & expired) events
         const sinceParam = Number(url.searchParams.get("since") ?? "0");
         const since = Number.isFinite(sinceParam) && sinceParam > 0 ? sinceParam : 0;
         const result = await pool.query(
@@ -109,7 +110,7 @@ export default {
              is_deleted,
              updated_at_millis::BIGINT AS updated_at_millis
            FROM kuttappi_events
-           WHERE updated_at_millis > $1
+           WHERE is_deleted = false AND updated_at_millis > $1
            ORDER BY updated_at_millis ASC`,
           [since]
         );
@@ -198,22 +199,13 @@ export default {
       }
 
       if (path === "/events/delete" && req.method === "POST") {
-        const body = (await req.json()) as { sync_id?: string; updated_at_millis?: number };
+        const body = (await req.json()) as { sync_id?: string };
         if (!body.sync_id) {
           return jsonResponse({ error: "sync_id required" }, 400);
         }
-        const ts = Math.trunc(body.updated_at_millis ?? Date.now());
-        await pool.query(
-          `INSERT INTO kuttappi_events (
-             sync_id, title, description, location, start_millis, is_deleted, updated_at_millis
-           ) VALUES ($1, '', '', '', 0, true, $2)
-           ON CONFLICT (sync_id) DO UPDATE SET
-             is_deleted = true,
-             updated_at_millis = EXCLUDED.updated_at_millis
-           WHERE EXCLUDED.updated_at_millis >= kuttappi_events.updated_at_millis`,
-          [body.sync_id, ts]
-        );
-        return jsonResponse({ ok: true, server_time: Date.now() });
+        // Hard-delete from Neon so only upcoming and expired events remain in kuttappi_events
+        await pool.query(`DELETE FROM kuttappi_events WHERE sync_id = $1`, [body.sync_id]);
+        return jsonResponse({ ok: true, deleted: true, server_time: Date.now() });
       }
 
       return jsonResponse({ error: "Not found" }, 404);

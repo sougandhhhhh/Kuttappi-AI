@@ -1,5 +1,6 @@
 package com.daykeeper.sync
 
+import android.content.Context
 import android.util.Log
 import com.daykeeper.BuildConfig
 import com.daykeeper.domain.model.Alarm
@@ -13,6 +14,7 @@ import com.daykeeper.domain.usecase.CreateEventUseCase
 import com.daykeeper.domain.usecase.DeleteEventUseCase
 import com.daykeeper.domain.usecase.UpdateEventUseCase
 import com.daykeeper.reminder.scheduler.KuttappiAlarmController
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -57,6 +59,7 @@ data class RemoteSyncEvent(
 
 @Singleton
 class CloudSyncManager @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val eventRepository: EventRepository,
     private val alarmRepository: AlarmRepository,
     private val createEventUseCase: CreateEventUseCase,
@@ -64,6 +67,16 @@ class CloudSyncManager @Inject constructor(
     private val deleteEventUseCase: DeleteEventUseCase,
     private val alarmController: KuttappiAlarmController
 ) {
+    private val prefs by lazy {
+        context.getSharedPreferences("kuttappi_sync_prefs", Context.MODE_PRIVATE)
+    }
+
+    private fun loadSyncedIds(): MutableSet<String> =
+        prefs.getStringSet("synced_ids", emptySet())?.toMutableSet() ?: mutableSetOf()
+
+    private fun saveSyncedIds(ids: Set<String>) {
+        prefs.edit().putStringSet("synced_ids", ids).apply()
+    }
     private val zone = TimeZone.of("Asia/Kolkata")
     private val syncMutex = Mutex()
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -133,17 +146,31 @@ class CloudSyncManager @Inject constructor(
                 .post(bodyJson.toRequestBody("application/json".toMediaType()))
                 .build()
 
-            client.newCall(req).execute().use { it.isSuccessful }
+            val ok = client.newCall(req).execute().use { it.isSuccessful }
+            if (ok) {
+                val ids = loadSyncedIds()
+                if (previousSyncId != null && previousSyncId != newSyncId) {
+                    ids.remove(previousSyncId)
+                }
+                ids.add(newSyncId)
+                saveSyncedIds(ids)
+            }
+            ok
         }
     }
 
     /**
-     * Broadcasts a deletion tombstone to Neon Postgres so all 4 devices remove it.
+     * Hard-deletes an event from Neon Postgres so only upcoming and expired events remain in the DB.
      */
     suspend fun pushDelete(title: String, startMillis: Long) = withContext(Dispatchers.IO) {
         if (!isConfigured()) return@withContext
         runCatching {
-            postDelete(syncIdFor(title, startMillis), System.currentTimeMillis())
+            val sid = syncIdFor(title, startMillis)
+            postDelete(sid, System.currentTimeMillis())
+            val ids = loadSyncedIds()
+            if (ids.remove(sid)) {
+                saveSyncedIds(ids)
+            }
         }
     }
 
@@ -282,11 +309,36 @@ class CloudSyncManager @Inject constructor(
                 }
             }
 
-            // 2. Push any local events that don't exist on Neon yet (seed cloud from existing devices)
+            // 2. Partition local events not present on Neon:
+            //    - Already in previously-synced set -> hard-deleted by another device -> delete locally!
+            //    - Never synced before -> created offline on this device -> push to Neon!
+            val knownSyncedIds = loadSyncedIds()
+            val deletedRemotely = localEvents.filter { ev ->
+                val sid = syncIdFor(ev.title, ev.startDateTime.toEpochMilliseconds())
+                sid !in remoteById && sid in knownSyncedIds
+            }
             val missingOnRemote = localEvents.filter { ev ->
                 val sid = syncIdFor(ev.title, ev.startDateTime.toEpochMilliseconds())
-                sid !in remoteById
+                sid !in remoteById && sid !in knownSyncedIds
             }
+
+            if (deletedRemotely.isNotEmpty()) {
+                val allAlarms = runCatching { alarmRepository.getAllAlarms() }.getOrDefault(emptyList())
+                for (ev in deletedRemotely) {
+                    runCatching { deleteEventUseCase.execute(ev.id) }
+                    val dt = ev.startDateTime.toLocalDateTime(zone)
+                    allAlarms
+                        .filter { it.date == dt.date && it.title.equals(ev.title, ignoreCase = true) }
+                        .forEach { a ->
+                            alarmController.cancelAlarm(a.id)
+                            alarmRepository.deleteAlarm(a.id)
+                        }
+                    changed = true
+                }
+                Log.d("CloudSync", "Removed ${deletedRemotely.size} event(s) hard-deleted on Neon")
+            }
+
+            val updatedSyncedIds = remoteEvents.filter { !it.is_deleted }.map { it.sync_id }.toMutableSet()
             if (missingOnRemote.isNotEmpty()) {
                 val nowMillis = System.currentTimeMillis()
                 val payloads = missingOnRemote.map { ev ->
@@ -316,8 +368,12 @@ class CloudSyncManager @Inject constructor(
                     .header("Content-Type", "application/json")
                     .post(bodyJson.toRequestBody("application/json".toMediaType()))
                     .build()
-                runCatching { client.newCall(pushReq).execute().use { it.isSuccessful } }
+                val pushedOk = runCatching { client.newCall(pushReq).execute().use { it.isSuccessful } }.getOrDefault(false)
+                if (pushedOk) {
+                    payloads.forEach { updatedSyncedIds.add(it.sync_id) }
+                }
             }
+            saveSyncedIds(updatedSyncedIds)
 
             if (changed) {
                 _syncVersion.value += 1
