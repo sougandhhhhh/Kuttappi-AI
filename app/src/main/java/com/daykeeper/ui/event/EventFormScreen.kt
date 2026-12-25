@@ -86,7 +86,7 @@ import kotlinx.datetime.LocalTime
 fun EventFormScreen(
     eventId: Long? = null,
     onSave: () -> Unit = {},
-    @Suppress("UNUSED_PARAMETER") onCancel: () -> Unit = {},
+    onCancel: () -> Unit = {},
     onAddWithAi: () -> Unit = {},
     viewModel: EventFormViewModel = hiltViewModel()
 ) {
@@ -96,44 +96,7 @@ fun EventFormScreen(
     var showTimeDialog by remember { mutableStateOf(false) }
     var showCustomAlarmDialog by remember { mutableStateOf(false) }
     var showCustomNotifDialog by remember { mutableStateOf(false) }
-    var showUnsaveConfirm by remember { mutableStateOf(false) }
     val isEditing = eventId != null || uiState.editingEventId != null
-
-    if (showUnsaveConfirm) {
-        AlertDialog(
-            onDismissRequest = { showUnsaveConfirm = false },
-            title = {
-                Text(
-                    if (isMl) "പരിപാടി നീക്കം ചെയ്യട്ടെ?" else "Unsave Event?",
-                    style = KuttappiType.cardHeading
-                )
-            },
-            text = {
-                Text(
-                    if (isMl) "ഈ പരിപാടി സേവ് ലിസ്റ്റിൽ നിന്ന് നീക്കം ചെയ്യണമെന്ന് ഉറപ്പാണോ?"
-                    else "Remove this event from all synced devices?",
-                    style = KuttappiType.body
-                )
-            },
-            confirmButton = {
-                GlassButton(
-                    onClick = {
-                        showUnsaveConfirm = false
-                        viewModel.deleteEditingEvent()
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    containerColor = KuttappiColors.Error
-                ) {
-                    Text(if (isMl) "നീക്കം ചെയ്യുക" else "Unsave", color = Color.White, style = KuttappiType.buttonLabel)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showUnsaveConfirm = false }) {
-                    Text(if (isMl) "റദ്ദാക്കുക" else "Cancel")
-                }
-            }
-        )
-    }
 
     LaunchedEffect(eventId) {
         if (eventId != null) {
@@ -514,22 +477,25 @@ fun EventFormScreen(
                 }
             }
 
-            // Unsave Event button shown only while editing an existing event
+            // Unsave Event button: discards unsaved changes and returns to the original event (does NOT delete)
             if (isEditing) {
                 item {
                     GlassButton(
-                        onClick = { showUnsaveConfirm = true },
+                        onClick = {
+                            viewModel.resetForm()
+                            onCancel()
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(50.dp),
                         enabled = !uiState.isSaving,
                         shape = RoundedCornerShape(16.dp),
-                        containerColor = KuttappiColors.Error,
-                        isAccent = true
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        isAccent = false
                     ) {
                         Text(
-                            if (isMl) "പരിപാടി നീക്കം ചെയ്യുക" else "Unsave Event",
-                            color = Color.White,
+                            if (isMl) "മാറ്റങ്ങൾ ഉപേക്ഷിക്കുക" else "Unsave Changes",
+                            color = MaterialTheme.colorScheme.onSurface,
                             style = KuttappiType.buttonLabel.copy(fontSize = 15.sp)
                         )
                     }

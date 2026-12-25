@@ -2,7 +2,7 @@
 
 **A Malayalam voice-first personal scheduling assistant for Android.**
 
-**Latest Release:** `v2.6.2` · [Download APK](https://github.com/sougandhhhhh/Kuttappi-AI/releases/tag/v2.6.2)
+**Latest Release:** `v2.6.3` · [Download APK](https://github.com/sougandhhhhh/Kuttappi-AI/releases/tag/v2.6.3)
 
 ---
 
@@ -33,7 +33,7 @@ Kuttappi AI makes managing daily schedules effortless. Speak naturally in Malaya
 
 ## Installation
 
-1. Download the latest APK from [Releases](https://github.com/sougandhhhhh/Kuttappi-AI/releases/tag/v2.6.2).
+1. Download the latest APK from [Releases](https://github.com/sougandhhhhh/Kuttappi-AI/releases/tag/v2.6.3).
 2. Open the APK on your Android device (Android 8.0 or later) and install it.
 3. Grant microphone, notification, and alarm permissions when prompted for the full experience.
 
@@ -43,6 +43,7 @@ Kuttappi AI makes managing daily schedules effortless. Speak naturally in Malaya
 
 | Version | Highlights |
 |---------|------------|
+| **v2.6.3** | Unsave Changes in Edit Event now discards edits and returns to the original event without deleting it. |
 | **v2.6.2** | Deleted events are now permanently removed from cloud storage so only upcoming and past events remain synced. |
 | **v2.6.1** | Concise voice confirmations for single, multiple, and timeline deletions. |
 | **v2.6.0** | Refined intro design and improved responsiveness for tablet screens. |
