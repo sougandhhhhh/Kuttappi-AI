@@ -1,233 +1,112 @@
-# DayKeeper - Personal Event & Reminder Assistant
+# Kuttappi AI
 
-A production-quality, offline-first Android application for personal event and reminder management. Built for a single busy user with voice input, reliable notifications, and a calm, accessible design.
+**Latest Version:** `v2.6.1` (`versionCode = 25`) — [Download APK](https://github.com/sougandhhhhh/Kuttappi-AI/releases/tag/v2.6.1)
+
+A Malayalam voice-first personal scheduling assistant for Android, designed to be fast, reliable, and effortless for everyday family use across phones and tablets.
+
+---
 
 ## Features
 
-### Core Features
-- **Home Dashboard**: Today's events, next upcoming event, overdue reminders
-- **Event Management**: Create, edit, delete events with title, date/time, location, notes, categories
-- **Recurring Events**: Daily, weekly, monthly, yearly with custom rules
-- **Multiple Reminders**: Per-event reminders with presets (at event, 15m, 1h, 1d, 1w before)
-- **Calendar Views**: Month and week views with event indicators
+### Voice-First AI Assistant (Home)
+- **Walkie-talkie hold-to-talk:** Press and hold to speak naturally; release to hear Kuttappi reply in Malayalam.
+- **Native Malayalam, Manglish & Code-Switching:** Understands everyday spoken Malayalam, Malabar/Kozhikode & Kerala dialects, fraction slang (`അര` / `:30`, `കാൽ` / `:15`, `മുക്കാൽ` / `:45`), and time-of-day cues (`രാവിലെ`, `ഉച്ചയ്ക്ക്`, `വൈകിട്ട്`, `രാത്രി`).
+- **Always-Malayalam Voice Replies:** Responds concisely in natural Malayalam in both English and Malayalam UI modes.
+- **Confirmation Before Action:** Never saves, updates, or deletes without explicit user confirmation:
+  - **Create / Edit:** Repeats date, event name, time, location, and alert details before saving.
+  - **Delete (Single):** Confirms only the **time and event name**.
+  - **Delete (Multiple):** Confirms only the **event names**.
+  - **Delete (Timeline):** Summarizes only the **timeline** (e.g. everything left today, today, tomorrow, today & tomorrow, or a specific date).
+- **Animated Mascot States:** Dedicated reactions for Idle, Listening, Processing, Speaking, Success (3s), and Error.
 
-### Voice Assistant
-- **Speech Recognition**: Android SpeechRecognizer with English (en-US, en-IN) and Malayalam (ml-IN) support
-- **Natural Language Parsing**: Extracts title, date, time, location, reminders from speech
-- **Relative Date Resolution**: "today", "tomorrow", "next Monday", "in 3 days"
-- **Confirmation Flow**: Review and edit parsed fields before saving
-- **Offline-First**: Works without internet where device supports offline recognition
+### Manual Add / Edit Event
+- Clean single-form event creation and editing with title, date, time, required location, and **Alert Details** (`No / Yes` | `വേണ്ട / വേണം` toggles for Alarm and Notification).
+- Presets for `10`, `20`, and `30` minutes before the event, plus a custom digital timer (defaults to 1 hour before and cannot exceed event time).
+- Preserves previously saved alert timings when editing and includes an **Unsave Event** option.
 
-### Reminder Engine
-- **AlarmManager**: Exact alarms for precise timing where permission allows
-- **Fallback**: Inexact alarms when exact permission denied
-- **Boot Recovery**: Restores all alarms after device restart
-- **Timezone Handling**: Recalculates reminders on timezone/clock changes
-- **Snooze/Complete/Dismiss**: Rich notification actions
-- **Diagnostics**: Permission status and delivery health checks
+### Calendar & Upcoming
+- **Monthly Calendar:** Swipe left/right between months, upcoming-first sorting, dimmed `Ended` / `കഴിഞ്ഞു` badges for past events, and direct Edit/Delete controls.
+- **Upcoming:** Chronological agenda with `TODAY` and `TOMORROW` headers, timeframe filter dropdown (default: next 7 days), and Alarm/Notification status badges.
+- **Tablet & Phone Responsive:** Flexible date badges (`25 / DEC`) and layouts that scale cleanly across phone, tablet, and font sizes.
+- **Portrait Locked:** Always stays in vertical orientation.
 
-### Data & Privacy
-- **Offline-First**: All data stored locally in Room database
-- **No Login Required**: No accounts, no cloud sync required
-- **Backup/Restore**: Export/import to JSON with validation
-- **Encrypted Backup**: Optional AES-256 encryption for backups
+### Reliable Alarms & Notifications
+- Full-screen ringing `AlarmRingActivity` that wakes the screen even over other apps or while locked.
+- Respects silent/vibrate mode (shows the alarm popup without sound when muted).
+- Sleek compact custom notification layout with app logo, event name, location, and time.
+- Exact alarms via `AlarmManager`, reboot recovery (`BOOT_COMPLETED`), and timezone/clock change handling.
 
-### Accessibility & Design
-- **Large Touch Targets**: 52-60dp minimum
-- **Readable Text**: 16-18sp body text, scalable
-- **High Contrast**: WCAG AA compliant colors
-- **TalkBack Support**: Full screen reader compatibility
-- **Light/Dark Themes**: System-aware with manual override
-- **Calm Minimal Design**: Navy/blue accent, no distracting animations
+### Live 4-Device Sync & Auto-Updates
+- **Offline-First + Live Cloud Sync:** Local **Room** database synced across devices via **Neon Postgres** serverless function (`kuttappisync`).
+- **In-App Updater:** Checks GitHub Releases on resume and notifies users when a newer APK is available.
+- **Bilingual & Themeable:** Light theme default, English UI default (navbar always English), instant English ↔ Malayalam toggle with dynamic event translation, and Dark mode toggle.
+
+---
+
+## Two-Set Gemini AI Architecture
+
+All models share the same canonical versioned instructions (`KuttappiInstructions.kt`, `kuttappi-ml-gemini-v2.0`) with independent failover and exponential backoff:
+
+| Role | Primary Set | Fallback Set |
+|------|-------------|--------------|
+| Live Voice Conversation | `gemini-4-live` | `gemini-3.8-live` |
+| Structured Reasoning | `gemini-3.5-flash-lite` | `gemini-3.1-flash-lite` |
+| Safety Net (Reasoning) | `gemini-3-flash-preview` | — |
+
+---
 
 ## Tech Stack
 
 | Component | Technology |
 |-----------|------------|
-| Language | Kotlin 2.0 |
+| Language | Kotlin |
 | UI | Jetpack Compose + Material 3 |
-| Architecture | MVVM + Repository + Clean Architecture |
-| Database | Room + SQLite |
-| Preferences | DataStore (Preferences) |
-| DI | Hilt |
-| Async | Coroutines + Flow |
-| Voice | Android SpeechRecognizer |
-| Reminders | AlarmManager + NotificationManager |
-| Background | WorkManager (deferrable only) |
+| Architecture | MVVM + Clean Architecture + Hilt |
+| Local Storage | Room + SQLite |
+| Cloud Sync | Neon Postgres + Neon Functions |
+| AI | Google Gemini API (Two-Set routing) |
+| Voice Output | Android `TextToSpeech` (Malayalam) |
+| Scheduling | `AlarmManager` + `NotificationManager` + `WorkManager` |
+| Updates | GitHub Releases API |
 | Build | Gradle Kotlin DSL |
-| Testing | JUnit, Turbine, Robolectric, Compose Testing |
 
-## Requirements
+---
 
-- Android 8.0 (API 26) or higher
-- Microphone permission for voice input
-- Notification permission (Android 13+)
-- Exact alarm permission for precise reminders
+## Local Setup
 
-## Building the Project
+1. **Prerequisites:** JDK 17+, Android SDK API 34+, Android Studio.
+2. **Configure `local.properties`** (never commit this file):
+   ```properties
+   sdk.dir=C\:\\Users\\<you>\\AppData\\Local\\Android\\Sdk
+   gemini.api.key=YOUR_GEMINI_API_KEY
+   kuttappi.sync.url=YOUR_NEON_FUNCTION_URL
+   kuttappi.sync.token=YOUR_SYNC_TOKEN
+   ```
+3. **Build APK:**
+   ```powershell
+   .\gradlew.bat :app:assembleDebug --no-daemon --console=plain
+   ```
+   Output: `app/build/outputs/apk/debug/app-debug.apk`
 
-### Prerequisites
+> **Security Note:** Never hardcode or commit API keys, sync tokens, or database URLs. Keep local credentials in untracked `local.properties`. For public production distribution, issue short-lived tokens from a backend proxy.
 
-1. **JDK 17+** (Eclipse Temurin or Microsoft Build of OpenJDK)
-2. **Android Studio** (latest stable) with Android SDK
-3. **Android SDK** API 34 + Build Tools 34.0.0
+---
 
-### Setup
+## Recent Releases
 
-```bash
-# Clone the repository
-git clone <repository-url>
-cd DayKeeper
+| Version | Highlights |
+|---------|------------|
+| **v2.6.1** (`25`) | Concise voice delete confirmations (single: time + name; multi: names only; timeline: timeline only) & bulk/timeline deletion with Neon sync. |
+| **v2.6.0** (`24`) | Removed intro subtitle, switched intro wordmark to geometric sans-serif with normal spacing, responsive intro scaling, and tablet-safe `25 / DEC` date badges. |
+| **v2.5.0** (`23`) | Clock-app alarm wake lock, silent/vibrate mode respect (popup without sound), compact custom notification layout, and concise greeting replies. |
+| **v2.4.0** (`22`) | Voice-mode event editing and deletion with repeat-back confirmation and live Neon sync. |
+| **v2.3.0** (`21`) | Sleek 3s intro animation, Calendar upcoming-first sorting with `Ended` badges, and Upcoming `TODAY` / `TOMORROW` headers. |
+| **v2.2.0** (`20`) | Two-Set Gemini AI architecture (`gemini-4-live` / `gemini-3.5-flash-lite` + fallback set) with independent failover. |
+| **v2.1.x** | Full spoken Malayalam month names, `ഒരു മണി`, redesigned event cards, Edit Event flow, and exact reaction matching. |
+| **v2.0.0** | Migrated from Groq to Gemini-only AI architecture. |
 
-# Set environment variables (Windows PowerShell)
-$env:JAVA_HOME = "C:\Program Files\Eclipse Adoptium\jdk-17.x.x-hotspot"
-$env:ANDROID_HOME = "C:\Users\<username>\AppData\Local\Android\Sdk"
-
-# Build debug APK
-./gradlew assembleDebug
-
-# Run tests
-./gradlew test
-
-# Build release APK (requires signing config)
-./gradlew assembleRelease
-```
-
-### Android Studio
-
-1. Open project in Android Studio
-2. Wait for Gradle sync
-3. Create/Select emulator (Pixel 8 API 34 recommended)
-4. Run `app` configuration
-
-### Physical Device Testing (Recommended for Notifications)
-
-1. Enable Developer Options → USB Debugging
-2. Connect via USB
-3. Select device in Android Studio
-4. Grant all requested permissions
-5. Test notifications, alarms, voice input
-
-## Project Structure
-
-```
-app/src/main/java/com/daykeeper/
-├── DayKeeperApplication.kt          # Hilt Application
-├── data/
-│   ├── local/
-│   │   ├── dao/                     # Room DAOs
-│   │   ├── entity/                  # Room Entities
-│   │   ├── converter/               # Type Converters
-│   │   └── DayKeeperDatabase.kt     # Room Database
-│   ├── repository/                  # Repository Implementations
-│   └── remote/                      # Future: Cloud sync
-├── domain/
-│   ├── model/                       # Domain Models (Event, Category, Reminder, RepeatRule)
-│   ├── repository/                  # Repository Interfaces
-│   └── usecase/                     # Use Cases
-├── reminder/
-│   ├── scheduler/                   # AlarmManager scheduling
-│   ├── notification/                # Notification building
-│   └── receiver/                    # Broadcast Receivers
-├── voice/
-│   ├── recognition/                 # SpeechRecognizer wrapper
-│   └── parser/                      # Natural language parsing
-├── ui/
-│   ├── home/                        # Home dashboard
-│   ├── calendar/                    # Month/Week calendar
-│   ├── event/                       # Event form
-│   ├── voice/                       # Voice assistant
-│   ├── reminder/                    # Reminder management
-│   ├── settings/                    # Settings
-│   ├── common/                      # Shared UI components
-│   └── theme/                       # Material3 theming
-├── util/                            # Utilities (Time, Preferences)
-└── di/                              # Hilt Modules
-```
-
-## Key Implementation Details
-
-### Alarm Scheduling Strategy
-
-```kotlin
-// Exact alarms for:
-// - At-event-time reminders
-// - Reminders within 1 hour
-// Inexact fallback (setWindow) for:
-// - Other reminders
-// - When exact permission denied
-```
-
-### Voice Parsing Pipeline
-
-1. SpeechRecognizer → transcript
-2. VoiceParser → ParsedEventFields (title, date, time, location, reminders, etc.)
-3. Ambiguity detection → clarification prompts
-4. Confirmation screen → editable fields
-5. Save → Event + Reminders → AlarmManager
-
-### Recurrence Calculation
-
-- `RepeatRule` sealed class with Daily/Weekly/Monthly/Yearly variants
-- `getNextOccurrence(after: Instant)` computes next occurrence
-- Handles month-end dates, leap years, timezone changes
-- Count/until limits supported
-
-### Timezone Handling
-
-- All timestamps stored as UTC `Instant`
-- Display converted to device timezone
-- `TIMEZONE_CHANGED` broadcast triggers alarm reschedule
-- `DATE_CHANGED` / `TIME_SET` also handled
-
-## Testing
-
-```bash
-# Unit tests
-./gradlew test
-
-# Instrumented tests (requires device/emulator)
-./gradlew connectedAndroidTest
-
-# Specific test class
-./gradlew test --tests "com.daykeeper.voice.parser.VoiceParserTest"
-
-# With coverage
-./gradlew jacocoTestReport
-```
-
-### Test Coverage Areas
-
-- Voice parsing (English/Malayalam)
-- Recurrence calculations
-- Reminder scheduling logic
-- Timezone shift handling
-- Database persistence
-- Notification workflows
-
-## Known Limitations
-
-| Limitation | Mitigation |
-|------------|------------|
-| Exact alarm permission may be denied | Inexact fallback + diagnostics screen |
-| Offline speech recognition not on all devices | Graceful degradation to online-only |
-| Manufacturer battery optimization kills alarms | Guidance screen + WorkManager backup checks |
-| Malayalam speech recognition accuracy varies | Manual entry always available |
-| No cloud sync in v1 | Export/import for manual backup |
-
-## Future Enhancements
-
-- Google Calendar sync (optional)
-- Encrypted cloud backup
-- Morning briefing notification
-- Natural language event editing
-- Widget for home screen
-- Wear OS companion
+---
 
 ## License
 
-Proprietary - Personal use only
-
-## Support
-
-For issues or questions, check the diagnostics screen in Settings or review the implementation progress in `IMPLEMENTATION_PROGRESS.md`.
+Proprietary — Personal family use.
