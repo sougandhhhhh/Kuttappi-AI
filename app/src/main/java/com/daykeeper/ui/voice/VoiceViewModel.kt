@@ -63,6 +63,7 @@ class VoiceViewModel @Inject constructor(
 
     private val conversationHistory = mutableListOf<ConversationTurn>()
     private var pendingDraft: PendingEventDraft? = null
+    private var lastScheduleSnapshot: String? = null
     private var activeJob: Job? = null
 
     private val confirmKeywords = listOf(
@@ -178,6 +179,12 @@ class VoiceViewModel @Inject constructor(
         try {
             val now = Clock.System.now().toLocalDateTime(zone)
             val scheduleSummary = runCatching { actionExecutor.buildScheduleSummary() }.getOrNull()
+            // If events were added/edited/deleted (in UI, voice, or cloud sync), clear stale chat
+            // history so the AI never repeats deleted events from earlier turns.
+            if (lastScheduleSnapshot != null && lastScheduleSnapshot != scheduleSummary && pendingDraft == null) {
+                conversationHistory.clear()
+            }
+            lastScheduleSnapshot = scheduleSummary
             val draftSummary = pendingDraft?.toPromptSummary()
 
             // Single-step native multimodal Gemini audio understanding with 3-level automatic failover

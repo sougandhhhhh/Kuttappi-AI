@@ -178,6 +178,9 @@ class KuttappiActionExecutor @Inject constructor(
             val extra = it.description.takeIf { d -> d.isNotBlank() }?.let { d -> " notes=\"$d\"" }.orEmpty()
             sb.appendLine("EVENT id=${it.id} title=${it.title} date=${dt.date} day=${dt.date.dayOfWeek.name} time=${"%02d:%02d".format(dt.hour, dt.minute)} period=$period location=\"$loc\"$extra")
         }
+        if (events.isEmpty() && alarms.isEmpty()) {
+            return "NONE (There are currently NO events or alarms saved. Do not mention any event from earlier turns.)"
+        }
         return sb.toString().trim()
     }
 
@@ -785,7 +788,20 @@ class KuttappiActionExecutor @Inject constructor(
         else -> ""
     }
 
-    private fun formatSpokenTimeMalayalam(time: LocalTime): String {
+    private fun formatSpokenDateLabel(date: LocalDate, isMalayalam: Boolean): String {
+        val today = Clock.System.now().toLocalDateTime(zone).date
+        val tomorrow = today.plus(DatePeriod(days = 1))
+        return when (date) {
+            today -> if (isMalayalam) "ഇന്ന്" else "today"
+            tomorrow -> if (isMalayalam) "നാളെ" else "tomorrow"
+            else -> {
+                val fullMonth = if (isMalayalam) malayalamMonthName(date.monthNumber) else englishMonthName(date.monthNumber)
+                "${date.dayOfMonth} $fullMonth"
+            }
+        }
+    }
+
+    private fun formatSpokenTimeMalayalam(time: LocalTime, withAtSuffix: Boolean = true): String {
         val period = when {
             time.hour < 12 -> "രാവിലെ"
             time.hour < 16 -> "ഉച്ചയ്ക്ക്"
@@ -799,33 +815,53 @@ class KuttappiActionExecutor @Inject constructor(
         }
         // Natural Malayalam speech: 1 o'clock is "ഒരു മണി" (oru mani), NOT "ഒന്ന് മണി"
         val timePhrase = when {
-            h12 == 1 && time.minute == 0 -> "ഒരു മണി"
-            h12 == 1 && time.minute == 30 -> "ഒന്നര"
-            h12 == 1 && time.minute == 15 -> "ഒന്നേ കാൽ"
-            h12 == 1 && time.minute == 45 -> "ഒന്നേ മുക്കാൽ"
-            time.minute == 0 -> "$h12 മണി"
-            time.minute == 30 -> "$h12 അര"
-            time.minute == 15 -> "$h12 കാൽ"
-            time.minute == 45 -> "$h12 മുക്കാൽ"
-            else -> "$h12:%02d".format(time.minute)
+            h12 == 1 && time.minute == 0 -> if (withAtSuffix) "ഒരു മണിക്ക്" else "ഒരു മണി"
+            h12 == 1 && time.minute == 30 -> if (withAtSuffix) "ഒന്നരയ്ക്ക്" else "ഒന്നര"
+            h12 == 1 && time.minute == 15 -> if (withAtSuffix) "ഒന്നേ കാലിന്" else "ഒന്നേ കാൽ"
+            h12 == 1 && time.minute == 45 -> if (withAtSuffix) "ഒന്നേ മുക്കാലിന്" else "ഒന്നേ മുക്കാൽ"
+            time.minute == 0 -> if (withAtSuffix) "$h12 മണിക്ക്" else "$h12 മണി"
+            time.minute == 30 -> if (withAtSuffix) "$h12 അരയ്ക്ക്" else "$h12 അര"
+            time.minute == 15 -> if (withAtSuffix) "$h12 കാലിന്" else "$h12 കാൽ"
+            time.minute == 45 -> if (withAtSuffix) "$h12 മുക്കാലിന്" else "$h12 മുക്കാൽ"
+            else -> if (withAtSuffix) "$h12:%02d-ന്".format(time.minute) else "$h12:%02d".format(time.minute)
         }
         return "$period $timePhrase"
     }
 
+    private fun formatSpokenEventSentence(
+        time: LocalTime,
+        title: String,
+        location: String,
+        isMalayalam: Boolean
+    ): String {
+        val cleanTitle = cleanDisplayText(title)
+        val cleanLoc = cleanDisplayText(location)
+        val timeText = if (isMalayalam) {
+            formatSpokenTimeMalayalam(time, withAtSuffix = true)
+        } else {
+            val h12 = when { time.hour == 0 -> 12; time.hour > 12 -> time.hour - 12; else -> time.hour }
+            val ampm = if (time.hour >= 12) "PM" else "AM"
+            "%d:%02d %s".format(h12, time.minute, ampm)
+        }
+        return if (isMalayalam) {
+            if (cleanLoc.isNotBlank()) "$timeText $cleanTitle ഉണ്ട്, സ്ഥലം $cleanLoc."
+            else "$timeText $cleanTitle ഉണ്ട്."
+        } else {
+            if (cleanLoc.isNotBlank()) "At $timeText, $cleanTitle at $cleanLoc."
+            else "At $timeText, $cleanTitle."
+        }
+    }
+
     private fun buildConfirmationPrompt(draft: PendingEventDraft, isMalayalam: Boolean): String {
         val dateText = draft.date?.let {
-            runCatching {
-                val d = LocalDate.parse(it)
-                val fullMonth = if (isMalayalam) malayalamMonthName(d.monthNumber) else englishMonthName(d.monthNumber)
-                "${d.dayOfMonth} $fullMonth ${d.year}"
-            }.getOrDefault(it)
+            runCatching { formatSpokenDateLabel(LocalDate.parse(it), isMalayalam) }.getOrDefault(it)
         }.orEmpty()
 
         val timeText = draft.time?.let {
             runCatching {
                 val t = LocalTime.parse(it)
                 if (isMalayalam) {
-                    formatSpokenTimeMalayalam(t)
+                    formatSpokenTimeMalayalam(t, withAtSuffix = true)
                 } else {
                     val h12 = when {
                         t.hour == 0 -> 12
@@ -867,11 +903,11 @@ class KuttappiActionExecutor @Inject constructor(
         }
 
         val cleanTitle = cleanDisplayText(draft.title.orEmpty())
-        // Order: Date -> Event Name -> Time -> Place -> Alerts, then confirm on a NEW LINE
+        // Natural Malayalam order: Date (ഇന്ന്/നാളെ/date) -> Time (മണിക്ക്) -> Event Name -> Place -> Alerts
         return if (isMalayalam) {
-            "ശരി, ഞാൻ ആവർത്തിക്കാം: $dateText, $cleanTitle, സമയം $timeText$locPart$alertSummary.\nഇത് സേവ് ചെയ്യട്ടെ?"
+            "ശരി, ഞാൻ ആവർത്തിക്കാം: $dateText $timeText $cleanTitle ഉണ്ട്$locPart$alertSummary.\nഇത് സേവ് ചെയ്യട്ടെ?"
         } else {
-            "Got it. Let me repeat: $dateText, $cleanTitle, at $timeText$locPart$alertSummary.\nShould I save this?"
+            "Got it. Let me repeat: $dateText at $timeText, $cleanTitle$locPart$alertSummary.\nShould I save this?"
         }
     }
 
@@ -1292,35 +1328,36 @@ class KuttappiActionExecutor @Inject constructor(
     private suspend fun getCalendarEvents(action: KuttappiAction, isMalayalam: Boolean): ActionExecutionResult {
         val targetDate = action.date?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
             ?: Clock.System.now().toLocalDateTime(zone).date
-        val alarms = alarmRepository.getAlarmsByDateRange(targetDate.toString(), targetDate.toString())
+        val dateLabel = formatSpokenDateLabel(targetDate, isMalayalam)
         val events = eventRepository.getAllEvents()
             .filter { it.startDateTime.toLocalDateTime(zone).date == targetDate }
             .sortedBy { it.startDateTime }
 
-        val parts = mutableListOf<String>()
-        events.forEach {
-            val t = it.startDateTime.toLocalDateTime(zone).time
-            val timeText = if (isMalayalam) formatSpokenTimeMalayalam(t) else "%d:%02d %s".format(
-                when { t.hour == 0 -> 12; t.hour > 12 -> t.hour - 12; else -> t.hour },
-                t.minute,
-                if (t.hour >= 12) "PM" else "AM"
-            )
-            val loc = it.location.takeIf { l -> l.isNotBlank() }?.let { l -> ", $l" }.orEmpty()
-            parts.add("$timeText, ${cleanDisplayText(it.title)}$loc")
+        if (events.isEmpty()) {
+            val empty = if (isMalayalam) "$dateLabel പരിപാടികൾ ഒന്നും ഇല്ല." else "No events scheduled for $dateLabel."
+            return ActionExecutionResult(true, empty, resetContext = true)
         }
-        alarms.forEach {
-            val timeText = if (isMalayalam) formatSpokenTimeMalayalam(it.time) else "%d:%02d %s".format(
-                when { it.time.hour == 0 -> 12; it.time.hour > 12 -> it.time.hour - 12; else -> it.time.hour },
-                it.time.minute,
-                if (it.time.hour >= 12) "PM" else "AM"
-            )
-            parts.add(if (isMalayalam) "$timeText, ${it.title} അലാറം" else "$timeText, ${it.title} alarm")
-        }
-        val msg = if (parts.isEmpty()) {
-            if (isMalayalam) "ആ ദിവസം പരിപാടികൾ ഒന്നും ഇല്ല." else "No events scheduled for that day."
-        } else {
-            parts.joinToString(". ")
-        }
+
+        val msg = buildString {
+            if (events.size == 1) {
+                val ev = events.first()
+                val t = ev.startDateTime.toLocalDateTime(zone).time
+                append("$dateLabel ")
+                append(formatSpokenEventSentence(t, ev.title, ev.location, isMalayalam))
+            } else {
+                append(
+                    if (isMalayalam) "$dateLabel ${events.size} പരിപാടികൾ ഉണ്ട്. "
+                    else "There are ${events.size} events $dateLabel. "
+                )
+                events.forEachIndexed { idx, ev ->
+                    val t = ev.startDateTime.toLocalDateTime(zone).time
+                    if (idx > 0) {
+                        append(if (isMalayalam) " അടുത്ത പരിപാടി, " else " Next event, ")
+                    }
+                    append(formatSpokenEventSentence(t, ev.title, ev.location, isMalayalam))
+                }
+            }
+        }.trim()
         return ActionExecutionResult(true, msg, resetContext = true)
     }
 
@@ -1330,23 +1367,24 @@ class KuttappiActionExecutor @Inject constructor(
             .filter { it.startDateTime >= now }
             .sortedBy { it.startDateTime }
             .take(10)
-        val parts = mutableListOf<String>()
-        events.forEach {
-            val dt = it.startDateTime.toLocalDateTime(zone)
-            val dateText = formatFullDate(dt.date.toString(), isMalayalam)
-            val timeText = if (isMalayalam) formatSpokenTimeMalayalam(dt.time) else "%d:%02d %s".format(
-                when { dt.time.hour == 0 -> 12; dt.time.hour > 12 -> dt.time.hour - 12; else -> dt.time.hour },
-                dt.time.minute,
-                if (dt.time.hour >= 12) "PM" else "AM"
+        if (events.isEmpty()) {
+            return ActionExecutionResult(
+                true,
+                if (isMalayalam) "വരാനിരിക്കുന്ന പരിപാടികൾ ഒന്നും ഇല്ല." else "No upcoming events.",
+                resetContext = true
             )
-            val loc = it.location.takeIf { l -> l.isNotBlank() }?.let { l -> ", $l" }.orEmpty()
-            parts.add("$dateText, $timeText, ${cleanDisplayText(it.title)}$loc")
         }
-        val msg = if (parts.isEmpty()) {
-            if (isMalayalam) "വരാനിരിക്കുന്ന പരിപാടികൾ ഒന്നും ഇല്ല." else "No upcoming events."
-        } else {
-            parts.joinToString(". ")
-        }
+        val msg = buildString {
+            events.forEachIndexed { idx, ev ->
+                val dt = ev.startDateTime.toLocalDateTime(zone)
+                val dateLabel = formatSpokenDateLabel(dt.date, isMalayalam)
+                if (idx > 0) {
+                    append(if (isMalayalam) " അടുത്ത പരിപാടി, " else " Next event, ")
+                }
+                append("$dateLabel ")
+                append(formatSpokenEventSentence(dt.time, ev.title, ev.location, isMalayalam))
+            }
+        }.trim()
         return ActionExecutionResult(true, msg, resetContext = true)
     }
 

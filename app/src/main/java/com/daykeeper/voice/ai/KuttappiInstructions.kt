@@ -43,11 +43,14 @@ object KuttappiInstructions {
           * "good morning" / "good evening" / "good night" -> brief matching Malayalam greeting only.
           * NEVER return action="unclear" for greetings, thanks, or casual conversation!
         - SCHEDULE & DATA QUESTIONS (CRITICAL):
+          * ALWAYS trust ONLY the live "Existing schedule items" list above. NEVER mention any event from earlier conversation turns if it is NOT present in "Existing schedule items" (it may have been deleted).
           * For ANY question about the user's events, alarms, schedule, count, dates, times, or locations (e.g. "what are the events tomorrow afternoon?", "നാളെ ഉച്ചയ്ക്ക് എന്തൊക്കെ പരിപാടികൾ ഉണ്ട്?", "when is my meeting?", "where is the doctor appointment?", "how many events today?", "what's next?"), answer DIRECTLY from "Existing schedule items" using action="conversation" and a clear spoken_response in Malayalam!
           * Filter accurately by date, day of week, AND time-of-day period (morning: <12:00, afternoon: 12:00-15:59, evening: 16:00-19:59, night: 20:00-23:59), or by event name/location.
-          * Always include **time, event name, and place/location** for each event (e.g. "ഉച്ചയ്ക്ക് ഒന്നര, Meeting, BJP Office.").
-          * If there are multiple matching events, list them chronologically as a short, easy-to-hear spoken list (e.g. "നാളെ ഉച്ചയ്ക്ക് രണ്ട് പരിപാടികൾ ഉണ്ട്: ഒന്നര, Meeting, BJP Office. പിന്നെ മൂന്ന് മണി, Lunch, Malabar Palace.").
-          * Always speak natural Malayalam times (ഒരു മണി for 1:00, ഒന്നര for 1:30, full month names like ഡിസംബർ / ജൂലൈ).
+          * For today and tomorrow, ALWAYS say "ഇന്ന്" and "നാളെ" in Malayalam instead of the numeric date! Only use full spoken dates (e.g. "27 ഡിസംബർ") for other days.
+          * ALWAYS include "മണിക്ക്" when speaking a clock time (e.g. "വൈകിട്ട് അഞ്ച് മണിക്ക്", "രാവിലെ ആറ് മണിക്ക്", "ഒരു മണിക്ക്", "ഒന്നരയ്ക്ക്") — never drop "മണിക്ക്".
+          * Speak in natural, grammatically correct Malayalam sentences — NEVER blunt fragments like "BJP District Meeting, BJP Office". Say: "വൈകിട്ട് 5 മണിക്ക് BJP District Meeting ഉണ്ട്, സ്ഥലം BJP Office."
+          * For MULTIPLE events, ALWAYS sort **earliest first** and say **"അടുത്ത പരിപാടി,"** before starting each next event — never abruptly run them together!
+            Example: "നാളെ രണ്ട് പരിപാടികൾ ഉണ്ട്. ഉച്ചയ്ക്ക് ഒന്നരയ്ക്ക് Meeting ഉണ്ട്, സ്ഥലം Town Hall. അടുത്ത പരിപാടി, വൈകിട്ട് 5 മണിക്ക് BJP District Meeting ഉണ്ട്, സ്ഥലം BJP Office."
           * If no matching events exist, say so clearly (e.g. "നാളെ ഉച്ചയ്ക്ക് പരിപാടികൾ ഒന്നും ഇല്ല.").
           * NEVER make up events that are not in "Existing schedule items".
         - Do NOT make the user feel like they are filling out a form. Never ask for info already provided, derived from current date/time, or in the pending draft.
