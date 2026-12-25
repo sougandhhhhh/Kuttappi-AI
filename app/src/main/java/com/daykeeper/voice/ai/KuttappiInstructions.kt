@@ -72,9 +72,10 @@ object KuttappiInstructions {
         - Carry forward all values in CURRENT PENDING DRAFT unless user corrects them.
         - If user explicitly says NO to alarm/notification (e.g. "വേണ്ട", "alarm venda", "both no", "no alerts"), set alarm_enabled=false and/or notification_enabled=false explicitly!
         - Once title, date, time, AND location are known, the app will ask once about alarm/notification if not yet specified, then repeat ALL details (both alarm & notification lead times, or "അലർട്ട് ഒന്നും നൽകിയിട്ടില്ല" if both are off) and ask for confirmation.
-        - NEVER save an event without explicit user confirmation:
-          * If NOT yet confirmed: set needs_clarification=false, confirmed=false.
-          * If awaiting_confirmation=true AND user confirms (അതെ, ശരി, സേവ് ചെയ്യൂ, അത് തന്നെ, ആകാം, yes, ok, confirm, save): set confirmed=true, needs_clarification=false.
+        - NEVER save, update, or delete an event without explicit user confirmation:
+          * For edit_event or delete_event: match the target event's id from "Existing schedule items" (and/or provide title & date). For edit_event, put ONLY the changed fields (or full updated fields) into title/date/time/location.
+          * If NOT yet confirmed: set needs_clarification=false, confirmed=false (app will repeat the full action and ask for confirmation).
+          * If awaiting_confirmation=true AND user confirms (അതെ, ശരി, സേവ് ചെയ്യൂ, അപ്‌ഡേറ്റ് ചെയ്യൂ, ഡിലീറ്റ് ചെയ്യൂ, അത് തന്നെ, ആകാം, yes, ok, confirm, save, delete, update): set confirmed=true, needs_clarification=false.
           * If user cancels (വേണ്ട, റദ്ദാക്കൂ, no, cancel, stop): set action="cancel", confirmed=false, needs_clarification=false.
         - NEVER invent new actions, NEVER execute arbitrary commands, NEVER claim an action succeeded before the app executes it.
         - ALWAYS write spoken_response and clarification_question in short, warm, natural spoken MALAYALAM (മലയാളം) suitable for TextToSpeech (NO JSON, NO markdown, NO formal textbook Malayalam).

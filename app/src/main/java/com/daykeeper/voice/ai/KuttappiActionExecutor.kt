@@ -39,6 +39,7 @@ data class ActionExecutionResult(
  */
 data class PendingEventDraft(
     val action: String = "create_event",
+    val targetId: Long? = null,
     val title: String? = null,
     val description: String? = null,
     val location: String? = null,
@@ -59,11 +60,13 @@ data class PendingEventDraft(
 
     fun merge(incoming: KuttappiAction): PendingEventDraft {
         val nextAction = when (incoming.action.lowercase().trim()) {
-            "create_alarm", "create_reminder", "create_event" -> incoming.action.lowercase().trim()
+            "create_alarm", "create_reminder", "create_event", "edit_event", "delete_event", "edit_reminder", "delete_reminder" ->
+                incoming.action.lowercase().trim()
             else -> action
         }
         return copy(
             action = nextAction,
+            targetId = incoming.id ?: targetId,
             title = incoming.title?.takeIf { it.isNotBlank() } ?: title,
             description = incoming.description?.takeIf { it.isNotBlank() } ?: description,
             location = incoming.location?.takeIf { it.isNotBlank() } ?: location,
@@ -80,6 +83,7 @@ data class PendingEventDraft(
 
     fun toPromptSummary(): String = buildString {
         appendLine("action=$action")
+        if (targetId != null) appendLine("id=$targetId")
         appendLine("title=${title ?: "MISSING"}")
         appendLine("date=${date ?: "MISSING"}")
         appendLine("time=${time ?: "MISSING"}")
@@ -95,6 +99,7 @@ data class PendingEventDraft(
 
     fun toAction(): KuttappiAction = KuttappiAction(
         action = action,
+        id = targetId,
         title = title,
         description = description,
         location = location,
@@ -188,13 +193,97 @@ class KuttappiActionExecutor @Inject constructor(
             ) to null
         }
 
-        // Immediate non-create queries & edits/deletes
+        // Immediate non-mutating queries
         if (currentDraft == null && kind in setOf(
                 "get_calendar_events", "get_upcoming_events", "get_current_date_time",
-                "edit_alarm", "delete_alarm", "edit_reminder", "edit_event", "delete_reminder", "delete_event"
+                "edit_alarm", "delete_alarm"
             )
         ) {
             return execute(action, isMalayalam) to null
+        }
+
+        // Confirmation flow for DELETE EVENT / DELETE REMINDER
+        val isDeleteFlow = (currentDraft?.action in setOf("delete_event", "delete_reminder")) ||
+            kind in setOf("delete_event", "delete_reminder")
+        if (isDeleteFlow) {
+            val baseDraft = currentDraft?.takeIf { it.action in setOf("delete_event", "delete_reminder") }
+                ?: PendingEventDraft(action = "delete_event", targetId = action.id)
+            val merged = baseDraft.merge(action)
+            val matched = findMatchingEvent(merged)
+            if (matched == null) {
+                return ActionExecutionResult(
+                    success = false,
+                    spokenResponse = if (isMalayalam) "ഏത് പരിപാടിയാണ് ഡിലീറ്റ് ചെയ്യേണ്ടത് എന്ന് വ്യക്തമല്ല. പേരും തീയതിയും പറയാമോ?"
+                    else "I couldn't tell which event to delete. Could you say its name and date?",
+                    expectsFollowUp = true,
+                    resetContext = false,
+                    isErrorReaction = true
+                ) to null
+            }
+
+            val dt = matched.startDateTime.toLocalDateTime(zone)
+            val resolvedDraft = merged.copy(
+                targetId = matched.id,
+                title = matched.title,
+                date = dt.date.toString(),
+                time = "%02d:%02d".format(dt.hour, dt.minute),
+                location = matched.location
+            )
+
+            if (baseDraft.awaitingConfirmation && (action.confirmed || userConfirmedHint)) {
+                val res = deleteEvent(resolvedDraft.toAction(), isMalayalam)
+                return res to null
+            }
+
+            val confirmMsg = buildDeleteConfirmationPrompt(resolvedDraft, isMalayalam)
+            return ActionExecutionResult(
+                success = true,
+                spokenResponse = confirmMsg,
+                expectsFollowUp = true,
+                resetContext = false
+            ) to resolvedDraft.copy(awaitingConfirmation = true)
+        }
+
+        // Confirmation flow for EDIT EVENT / EDIT REMINDER
+        val isEditFlow = (currentDraft?.action in setOf("edit_event", "edit_reminder")) ||
+            kind in setOf("edit_event", "edit_reminder")
+        if (isEditFlow) {
+            val baseDraft = currentDraft?.takeIf { it.action in setOf("edit_event", "edit_reminder") }
+                ?: PendingEventDraft(action = "edit_event", targetId = action.id)
+            val merged = baseDraft.merge(action)
+            val matched = findMatchingEvent(merged)
+            if (matched == null) {
+                return ActionExecutionResult(
+                    success = false,
+                    spokenResponse = if (isMalayalam) "ഏത് പരിപാടിയാണ് മാറ്റേണ്ടത്? പേരും തീയതിയും പറയാമോ?"
+                    else "Which event should I update? Please say its name and date.",
+                    expectsFollowUp = true,
+                    resetContext = false,
+                    isErrorReaction = true
+                ) to null
+            }
+
+            val dt = matched.startDateTime.toLocalDateTime(zone)
+            val resolvedDraft = merged.copy(
+                targetId = matched.id,
+                title = merged.title ?: matched.title,
+                date = merged.date ?: dt.date.toString(),
+                time = merged.time ?: "%02d:%02d".format(dt.hour, dt.minute),
+                location = merged.location ?: matched.location
+            )
+
+            if (baseDraft.awaitingConfirmation && (action.confirmed || userConfirmedHint)) {
+                val res = editEvent(resolvedDraft.toAction(), isMalayalam)
+                return res to null
+            }
+
+            val confirmMsg = buildEditConfirmationPrompt(resolvedDraft, isMalayalam)
+            return ActionExecutionResult(
+                success = true,
+                spokenResponse = confirmMsg,
+                expectsFollowUp = true,
+                resetContext = false
+            ) to resolvedDraft.copy(awaitingConfirmation = true)
         }
 
         // Slot-filling for create_event / create_alarm / create_reminder (or continuing an active draft)
@@ -275,6 +364,87 @@ class KuttappiActionExecutor @Inject constructor(
         }
 
         return execute(action, isMalayalam) to null
+    }
+
+    private suspend fun findMatchingEvent(draft: PendingEventDraft): Event? {
+        val all = runCatching { eventRepository.getAllEvents() }.getOrDefault(emptyList())
+        draft.targetId?.let { tid ->
+            all.firstOrNull { it.id == tid }?.let { return it }
+        }
+        val queryTitle = draft.title?.trim()?.lowercase().orEmpty()
+        val queryDate = draft.date?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        if (queryTitle.isNotBlank()) {
+            val byTitleAndDate = all.filter { ev ->
+                val matchesTitle = ev.title.lowercase().contains(queryTitle) || queryTitle.contains(ev.title.lowercase())
+                val matchesDate = queryDate == null || ev.startDateTime.toLocalDateTime(zone).date == queryDate
+                matchesTitle && matchesDate
+            }
+            if (byTitleAndDate.size == 1) return byTitleAndDate.first()
+            if (byTitleAndDate.isNotEmpty()) return byTitleAndDate.firstOrNull { it.startDateTime >= Clock.System.now() } ?: byTitleAndDate.first()
+        }
+        if (queryDate != null) {
+            val byDate = all.filter { it.startDateTime.toLocalDateTime(zone).date == queryDate }
+            if (byDate.size == 1) return byDate.first()
+        }
+        return null
+    }
+
+    private fun buildDeleteConfirmationPrompt(draft: PendingEventDraft, isMalayalam: Boolean): String {
+        val dateText = draft.date?.let {
+            runCatching {
+                val d = LocalDate.parse(it)
+                val fullMonth = if (isMalayalam) malayalamMonthName(d.monthNumber) else englishMonthName(d.monthNumber)
+                "${d.dayOfMonth} $fullMonth ${d.year}"
+            }.getOrDefault(it)
+        }.orEmpty()
+        val timeText = draft.time?.let {
+            runCatching {
+                val t = LocalTime.parse(it)
+                if (isMalayalam) formatSpokenTimeMalayalam(t) else "%d:%02d %s".format(
+                    when { t.hour == 0 -> 12; t.hour > 12 -> t.hour - 12; else -> t.hour },
+                    t.minute,
+                    if (t.hour >= 12) "PM" else "AM"
+                )
+            }.getOrDefault(it)
+        }.orEmpty()
+        val locPart = draft.location?.takeIf { it.isNotBlank() }?.let {
+            if (isMalayalam) ", സ്ഥലം ${cleanDisplayText(it)}" else ", at ${cleanDisplayText(it)}"
+        }.orEmpty()
+        val cleanTitle = cleanDisplayText(draft.title.orEmpty())
+        return if (isMalayalam) {
+            "ശരി, ഞാൻ ആവർത്തിക്കാം: $dateText, $cleanTitle, സമയം $timeText$locPart.\nഇത് ഡിലീറ്റ് ചെയ്യട്ടെ?"
+        } else {
+            "Let me confirm deleting: $dateText, $cleanTitle, at $timeText$locPart.\nShould I delete this?"
+        }
+    }
+
+    private fun buildEditConfirmationPrompt(draft: PendingEventDraft, isMalayalam: Boolean): String {
+        val dateText = draft.date?.let {
+            runCatching {
+                val d = LocalDate.parse(it)
+                val fullMonth = if (isMalayalam) malayalamMonthName(d.monthNumber) else englishMonthName(d.monthNumber)
+                "${d.dayOfMonth} $fullMonth ${d.year}"
+            }.getOrDefault(it)
+        }.orEmpty()
+        val timeText = draft.time?.let {
+            runCatching {
+                val t = LocalTime.parse(it)
+                if (isMalayalam) formatSpokenTimeMalayalam(t) else "%d:%02d %s".format(
+                    when { t.hour == 0 -> 12; t.hour > 12 -> t.hour - 12; else -> t.hour },
+                    t.minute,
+                    if (t.hour >= 12) "PM" else "AM"
+                )
+            }.getOrDefault(it)
+        }.orEmpty()
+        val locPart = draft.location?.takeIf { it.isNotBlank() }?.let {
+            if (isMalayalam) ", സ്ഥലം ${cleanDisplayText(it)}" else ", at ${cleanDisplayText(it)}"
+        }.orEmpty()
+        val cleanTitle = cleanDisplayText(draft.title.orEmpty())
+        return if (isMalayalam) {
+            "ശരി, ഞാൻ ആവർത്തിക്കാം: $dateText, $cleanTitle, സമയം $timeText$locPart.\nഇത് അപ്‌ഡേറ്റ് ചെയ്യട്ടെ?"
+        } else {
+            "Let me repeat the update: $dateText, $cleanTitle, at $timeText$locPart.\nShould I update this?"
+        }
     }
 
     private fun formatLeadTime(mins: Int, isMalayalam: Boolean): String = when {
@@ -752,24 +922,33 @@ class KuttappiActionExecutor @Inject constructor(
             ?: return ActionExecutionResult(
                 false,
                 if (isMalayalam) "ആ പരിപാടി കണ്ടെത്താനായില്ല." else "Event not found.",
-                resetContext = true
+                resetContext = true,
+                isErrorReaction = true
             )
+        val previousSyncId = cloudSyncManager.syncIdFor(existing.title, existing.startDateTime.toEpochMilliseconds())
         val existingDt = existing.startDateTime.toLocalDateTime(zone)
         val newDate = action.date?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: existingDt.date
         val newTime = action.time?.let { runCatching { LocalTime.parse(it) }.getOrNull() } ?: existingDt.time
         val newStart = newDate.atTime(newTime).toInstant(zone)
         val updated = existing.copy(
-            title = action.title?.takeIf { it.isNotBlank() } ?: existing.title,
+            title = cleanDisplayText(action.title?.takeIf { it.isNotBlank() } ?: existing.title),
             description = action.description ?: existing.description,
-            location = action.location ?: existing.location,
+            location = cleanDisplayText(action.location ?: existing.location),
             startDateTime = newStart
         )
         val reminder = Reminder(eventId = id, triggerAt = newStart, type = ReminderType.AtEventTime, isEnabled = true)
         updateEventUseCase.execute(updated, listOf(reminder))
+        cloudSyncManager.pushEvent(
+            event = updated,
+            alarmEnabled = updated.description.contains("Alarm", ignoreCase = true) || updated.description.contains("അലാറം"),
+            notificationEnabled = true,
+            previousSyncId = previousSyncId
+        )
         return ActionExecutionResult(
-            true,
-            action.spoken_response ?: if (isMalayalam) "ശരി, മാറ്റി." else "Done, event updated.",
-            resetContext = true
+            success = true,
+            spokenResponse = if (isMalayalam) "പരിപാടി വിജയകരമായി അപ്‌ഡേറ്റ് ചെയ്തു!" else "Successfully updated!",
+            resetContext = true,
+            isSavedConfirmation = true
         )
     }
 
@@ -788,17 +967,27 @@ class KuttappiActionExecutor @Inject constructor(
             )
         val deleted = deleteEventUseCase.execute(id)
         return if (deleted > 0) {
+            val dt = existing.startDateTime.toLocalDateTime(zone)
+            val matchingAlarms = runCatching { alarmRepository.getAllAlarms() }
+                .getOrDefault(emptyList())
+                .filter { it.date == dt.date && it.title.equals(existing.title, ignoreCase = true) }
+            matchingAlarms.forEach { a ->
+                alarmController.cancelAlarm(a.id)
+                alarmRepository.deleteAlarm(a.id)
+            }
             cloudSyncManager.pushDelete(existing.title, existing.startDateTime.toEpochMilliseconds())
             ActionExecutionResult(
-                true,
-                action.spoken_response ?: if (isMalayalam) "ശരി, ഡിലീറ്റ് ചെയ്തു." else "Done, event deleted.",
-                resetContext = true
+                success = true,
+                spokenResponse = if (isMalayalam) "പരിപാടി വിജയകരമായി ഡിലീറ്റ് ചെയ്തു!" else "Successfully deleted!",
+                resetContext = true,
+                isSavedConfirmation = true
             )
         } else {
             ActionExecutionResult(
                 false,
                 if (isMalayalam) "ആ പരിപാടി കണ്ടെത്താനായില്ല." else "Event not found.",
-                resetContext = true
+                resetContext = true,
+                isErrorReaction = true
             )
         }
     }
