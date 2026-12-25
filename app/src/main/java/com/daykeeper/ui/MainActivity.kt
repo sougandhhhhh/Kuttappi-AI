@@ -659,7 +659,8 @@ private fun IosFloatingTabBar(
     currentRoute: String?,
     onSelect: (String) -> Unit
 ) {
-    val selectedIndex = kuttappiTabs.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
+    val effectiveRoute = if (currentRoute?.startsWith("edit/") == true) "add" else currentRoute
+    val selectedIndex = kuttappiTabs.indexOfFirst { it.route == effectiveRoute }.coerceAtLeast(0)
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
     Box(
@@ -758,7 +759,7 @@ private fun IosFloatingTabBar(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     kuttappiTabs.forEach { tab ->
-                        val selected = currentRoute == tab.route
+                        val selected = effectiveRoute == tab.route
                         val label = tab.labelEn
                         val activeColor = if (isDark) Color(0xFF82C4FF) else MaterialTheme.colorScheme.primary
                         val inactiveColor = if (isDark) Color(0xFFB8C4D4) else MaterialTheme.colorScheme.onSurfaceVariant

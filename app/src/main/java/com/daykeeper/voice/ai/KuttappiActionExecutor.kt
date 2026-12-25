@@ -271,25 +271,88 @@ class KuttappiActionExecutor @Inject constructor(
         else -> if (isMalayalam) "$mins മിനിറ്റ് മുമ്പ്" else "$mins minutes before"
     }
 
+    private fun malayalamMonthName(monthNumber: Int): String = when (monthNumber) {
+        1 -> "ജനുവരി"
+        2 -> "ഫെബ്രുവരി"
+        3 -> "മാർച്ച്"
+        4 -> "ഏപ്രിൽ"
+        5 -> "മെയ്"
+        6 -> "ജൂൺ"
+        7 -> "ജൂലൈ"
+        8 -> "ഓഗസ്റ്റ്"
+        9 -> "സെപ്റ്റംബർ"
+        10 -> "ഒക്ടോബർ"
+        11 -> "നവംബർ"
+        12 -> "ഡിസംബർ"
+        else -> ""
+    }
+
+    private fun englishMonthName(monthNumber: Int): String = when (monthNumber) {
+        1 -> "January"
+        2 -> "February"
+        3 -> "March"
+        4 -> "April"
+        5 -> "May"
+        6 -> "June"
+        7 -> "July"
+        8 -> "August"
+        9 -> "September"
+        10 -> "October"
+        11 -> "November"
+        12 -> "December"
+        else -> ""
+    }
+
+    private fun formatSpokenTimeMalayalam(time: LocalTime): String {
+        val period = when {
+            time.hour < 12 -> "രാവിലെ"
+            time.hour < 16 -> "ഉച്ചയ്ക്ക്"
+            time.hour < 20 -> "വൈകിട്ട്"
+            else -> "രാത്രി"
+        }
+        val h12 = when {
+            time.hour == 0 -> 12
+            time.hour > 12 -> time.hour - 12
+            else -> time.hour
+        }
+        // Natural Malayalam speech: 1 o'clock is "ഒരു മണി" (oru mani), NOT "ഒന്ന് മണി"
+        val timePhrase = when {
+            h12 == 1 && time.minute == 0 -> "ഒരു മണി"
+            h12 == 1 && time.minute == 30 -> "ഒന്നര"
+            h12 == 1 && time.minute == 15 -> "ഒന്നേ കാൽ"
+            h12 == 1 && time.minute == 45 -> "ഒന്നേ മുക്കാൽ"
+            time.minute == 0 -> "$h12 മണി"
+            time.minute == 30 -> "$h12 അര"
+            time.minute == 15 -> "$h12 കാൽ"
+            time.minute == 45 -> "$h12 മുക്കാൽ"
+            else -> "$h12:%02d".format(time.minute)
+        }
+        return "$period $timePhrase"
+    }
+
     private fun buildConfirmationPrompt(draft: PendingEventDraft, isMalayalam: Boolean): String {
         val dateText = draft.date?.let {
             runCatching {
                 val d = LocalDate.parse(it)
-                val mon = d.month.name.take(3).lowercase().replaceFirstChar { c -> c.uppercase() }
-                "${d.dayOfMonth} $mon ${d.year}"
+                val fullMonth = if (isMalayalam) malayalamMonthName(d.monthNumber) else englishMonthName(d.monthNumber)
+                "${d.dayOfMonth} $fullMonth ${d.year}"
             }.getOrDefault(it)
         }.orEmpty()
 
         val timeText = draft.time?.let {
             runCatching {
                 val t = LocalTime.parse(it)
-                val h12 = when {
-                    t.hour == 0 -> 12
-                    t.hour > 12 -> t.hour - 12
-                    else -> t.hour
+                if (isMalayalam) {
+                    formatSpokenTimeMalayalam(t)
+                } else {
+                    val h12 = when {
+                        t.hour == 0 -> 12
+                        t.hour > 12 -> t.hour - 12
+                        else -> t.hour
+                    }
+                    val ampm = if (t.hour >= 12) "PM" else "AM"
+                    "%d:%02d %s".format(h12, t.minute, ampm)
                 }
-                val ampm = if (t.hour >= 12) "PM" else "AM"
-                "%d:%02d %s".format(h12, t.minute, ampm)
             }.getOrDefault(it)
         }.orEmpty()
 
@@ -322,10 +385,11 @@ class KuttappiActionExecutor @Inject constructor(
         }
 
         val cleanTitle = cleanDisplayText(draft.title.orEmpty())
+        // Order: Date -> Event Name -> Time -> Place -> Alerts, then confirm on a NEW LINE
         return if (isMalayalam) {
-            "ശരി, ഞാൻ ആവർത്തിക്കാം: $cleanTitle, തീയതി $dateText, സമയം $timeText$locPart$alertSummary. ഇത് സേവ് ചെയ്യട്ടെ?"
+            "ശരി, ഞാൻ ആവർത്തിക്കാം: $dateText, $cleanTitle, സമയം $timeText$locPart$alertSummary.\nഇത് സേവ് ചെയ്യട്ടെ?"
         } else {
-            "Got it. Let me repeat: $cleanTitle on $dateText at $timeText$locPart$alertSummary. Should I save this?"
+            "Got it. Let me repeat: $dateText, $cleanTitle, at $timeText$locPart$alertSummary.\nShould I save this?"
         }
     }
 

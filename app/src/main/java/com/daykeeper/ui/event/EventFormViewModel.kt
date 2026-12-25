@@ -10,6 +10,7 @@ import com.daykeeper.domain.model.ReminderType
 import com.daykeeper.domain.repository.AlarmRepository
 import com.daykeeper.domain.repository.EventRepository
 import com.daykeeper.domain.usecase.CreateEventUseCase
+import com.daykeeper.domain.usecase.DeleteEventUseCase
 import com.daykeeper.domain.usecase.UpdateEventUseCase
 import com.daykeeper.reminder.scheduler.KuttappiAlarmController
 import com.daykeeper.sync.CloudSyncManager
@@ -42,6 +43,7 @@ enum class AlertPresetMinutes(val minutes: Long) {
 class EventFormViewModel @Inject constructor(
     private val createEventUseCase: CreateEventUseCase,
     private val updateEventUseCase: UpdateEventUseCase,
+    private val deleteEventUseCase: DeleteEventUseCase,
     private val eventRepository: EventRepository,
     private val alarmRepository: AlarmRepository,
     private val alarmController: KuttappiAlarmController,
@@ -62,6 +64,10 @@ class EventFormViewModel @Inject constructor(
             val desc = event.description
             val hasAlarm = desc.contains("അലാറം") || desc.contains("Alarm", ignoreCase = true)
             val hasNotif = event.reminderIds.isNotEmpty() || desc.contains("നോട്ടിഫിക്കേഷൻ") || desc.contains("Notification", ignoreCase = true)
+
+            val parsedAlarm = parseAlertSelection(desc, listOf("Alarm:", "അലാറം:"))
+            val parsedNotif = parseAlertSelection(desc, listOf("Notification:", "നോട്ടിഫിക്കേഷൻ:"))
+
             _uiState.update {
                 it.copy(
                     editingEventId = event.id,
@@ -70,11 +76,66 @@ class EventFormViewModel @Inject constructor(
                     eventTime = dt.time,
                     location = event.location,
                     alarmEnabled = hasAlarm,
+                    alarmPreset = parsedAlarm.preset ?: AlertPresetMinutes.TEN,
+                    customAlarmTime = parsedAlarm.customTime,
                     notificationEnabled = hasNotif,
+                    notificationPreset = parsedNotif.preset ?: AlertPresetMinutes.TEN,
+                    customNotificationTime = parsedNotif.customTime,
                     validationError = null
                 )
             }
         }
+    }
+
+    fun deleteEditingEvent() {
+        val id = _uiState.value.editingEventId ?: return
+        viewModelScope.launch {
+            val existing = runCatching { eventRepository.getEvent(id) }.getOrNull()
+            runCatching { deleteEventUseCase.execute(id) }
+            if (existing != null) {
+                val dt = existing.startDateTime.toLocalDateTime(istZone)
+                val matchingAlarms = runCatching { alarmRepository.getAllAlarms() }
+                    .getOrDefault(emptyList())
+                    .filter { it.date == dt.date && it.title.equals(existing.title, ignoreCase = true) }
+                matchingAlarms.forEach { a ->
+                    alarmController.cancelAlarm(a.id)
+                    alarmRepository.deleteAlarm(a.id)
+                }
+                cloudSyncManager.pushDelete(existing.title, existing.startDateTime.toEpochMilliseconds())
+            }
+            _uiState.update { it.copy(saveSuccess = true) }
+        }
+    }
+
+    private data class ParsedAlert(val preset: AlertPresetMinutes?, val customTime: LocalTime?)
+
+    private fun parseAlertSelection(description: String, prefixes: List<String>): ParsedAlert {
+        val segment = description.split("•")
+            .map { it.trim() }
+            .firstOrNull { part -> prefixes.any { p -> part.startsWith(p, ignoreCase = true) } }
+            ?: return ParsedAlert(null, null)
+
+        val customRegex = Regex("""\((\d{1,2}):(\d{2})\s*(AM|PM)\)""", RegexOption.IGNORE_CASE)
+        customRegex.find(segment)?.let { match ->
+            val h12 = match.groupValues[1].toIntOrNull() ?: return@let
+            val min = match.groupValues[2].toIntOrNull() ?: return@let
+            val ampm = match.groupValues[3].uppercase()
+            val h24 = when {
+                ampm == "AM" && h12 == 12 -> 0
+                ampm == "PM" && h12 < 12 -> h12 + 12
+                else -> h12
+            }.coerceIn(0, 23)
+            return ParsedAlert(null, LocalTime(h24, min.coerceIn(0, 59)))
+        }
+
+        val minsRegex = Regex("""(\d+)\s*(min|മിനിറ്റ്)""", RegexOption.IGNORE_CASE)
+        minsRegex.find(segment)?.let { match ->
+            val mins = match.groupValues[1].toLongOrNull()
+            val preset = AlertPresetMinutes.entries.firstOrNull { it.minutes == mins }
+            if (preset != null) return ParsedAlert(preset, null)
+        }
+
+        return ParsedAlert(null, null)
     }
 
     fun onEventNameChange(name: String) =

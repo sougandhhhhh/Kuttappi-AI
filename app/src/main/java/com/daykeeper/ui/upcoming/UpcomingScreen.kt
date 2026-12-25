@@ -330,33 +330,65 @@ private fun UpcomingRow(
     onDelete: () -> Unit
 ) {
     val isMl = LocalIsMalayalam.current
-    val accent = KuttappiColors.Info
+    val accent = MaterialTheme.colorScheme.primary
     val timeLabel = formatTimeLocalized(item.time, isMl)
+    val monthShort = item.date.month.name.take(3)
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 14.dp),
+            .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
+        // Numeric Date Badge (e.g. 25 / DEC) replacing generic calendar icon
+        Column(
             modifier = Modifier
-                .size(38.dp)
-                .clip(RoundedCornerShape(11.dp))
-                .background(accent.copy(alpha = 0.14f)),
-            contentAlignment = Alignment.Center
+                .size(width = 48.dp, height = 52.dp)
+                .clip(RoundedCornerShape(13.dp))
+                .background(accent.copy(alpha = 0.12f)),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
-            Icon(Icons.Filled.Event, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+            Text(
+                text = item.date.dayOfMonth.toString(),
+                style = KuttappiType.cardHeading.copy(
+                    color = accent,
+                    fontWeight = FontWeight.Bold
+                ),
+                maxLines = 1
+            )
+            Text(
+                text = monthShort,
+                style = KuttappiType.metadata.copy(
+                    color = accent.copy(alpha = 0.85f),
+                    fontWeight = FontWeight.SemiBold
+                ),
+                maxLines = 1
+            )
         }
+
         Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+
+        // Full-width readable event details: Title -> Time + Alert ticks -> Location
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = item.title,
+                style = KuttappiType.cardHeading.copy(
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.SemiBold
+                ),
+                maxLines = 2
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Text(
-                    text = item.title,
-                    style = KuttappiType.cardHeading.copy(
-                        color = MaterialTheme.colorScheme.onSurface
-                    ),
-                    maxLines = 2
+                    text = timeLabel,
+                    style = KuttappiType.secondary.copy(
+                        color = accent,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 )
                 if (item.hasAlarm) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -371,57 +403,57 @@ private fun UpcomingRow(
                     }
                 }
             }
-            Text(
-                text = timeLabel,
-                style = KuttappiType.body.copy(
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Medium
-                )
-            )
             if (item.location.isNotBlank()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         Icons.Filled.LocationOn,
                         contentDescription = null,
-                        modifier = Modifier.size(15.dp),
+                        modifier = Modifier.size(14.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(3.dp))
                     Text(
                         text = item.location,
-                        style = KuttappiType.secondary.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
+                        style = KuttappiType.caption.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
                         maxLines = 2
                     )
                 }
             }
         }
+
         Spacer(modifier = Modifier.width(6.dp))
-        GlassIconButton(
-            onClick = onEdit,
-            size = 38.dp,
-            containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-            isAccent = false
+
+        // Compact right-aligned vertical action pair maximizes text width
+        Column(
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Icon(
-                Icons.Filled.Edit,
-                contentDescription = "Edit",
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(19.dp)
-            )
-        }
-        Spacer(modifier = Modifier.width(6.dp))
-        GlassIconButton(
-            onClick = onDelete,
-            size = 38.dp,
-            containerColor = KuttappiColors.Error.copy(alpha = 0.14f),
-            isAccent = false
-        ) {
-            Icon(
-                Icons.Filled.DeleteOutline,
-                contentDescription = "Delete",
-                tint = KuttappiColors.Error,
-                modifier = Modifier.size(21.dp)
-            )
+            GlassIconButton(
+                onClick = onEdit,
+                size = 34.dp,
+                containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                isAccent = false
+            ) {
+                Icon(
+                    Icons.Filled.Edit,
+                    contentDescription = "Edit",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(17.dp)
+                )
+            }
+            GlassIconButton(
+                onClick = onDelete,
+                size = 34.dp,
+                containerColor = KuttappiColors.Error.copy(alpha = 0.14f),
+                isAccent = false
+            ) {
+                Icon(
+                    Icons.Filled.DeleteOutline,
+                    contentDescription = "Delete",
+                    tint = KuttappiColors.Error,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
     }
 }

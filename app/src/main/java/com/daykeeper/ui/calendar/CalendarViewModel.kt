@@ -66,7 +66,6 @@ class CalendarViewModel @Inject constructor(
     private var translations: Map<String, String> = emptyMap()
 
     fun setLanguageMode(isMl: Boolean) {
-        if (currentIsMl == isMl && translations.isNotEmpty()) return
         currentIsMl = isMl
         translateDisplayedItems()
     }
@@ -74,9 +73,13 @@ class CalendarViewModel @Inject constructor(
     private fun translateDisplayedItems() {
         val rawTexts = allEvents.flatMap { listOf(it.title, it.location) }.filter { it.isNotBlank() }.distinct()
         if (rawTexts.isEmpty()) return
+        val modeSnapshot = currentIsMl
         viewModelScope.launch {
-            translations = geminiClient.translateBatch(rawTexts, toMalayalam = currentIsMl)
-            rebuildItems()
+            val result = geminiClient.translateBatch(rawTexts, toMalayalam = modeSnapshot)
+            if (currentIsMl == modeSnapshot && result.isNotEmpty()) {
+                translations = result
+                rebuildItems()
+            }
         }
     }
 
@@ -105,6 +108,7 @@ class CalendarViewModel @Inject constructor(
         viewModelScope.launch {
             allEvents = runCatching { eventRepository.getAllEvents() }.getOrDefault(emptyList())
             rebuildItems()
+            translateDisplayedItems()
         }
     }
 
